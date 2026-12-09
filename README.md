@@ -6,9 +6,11 @@ Mi clase de la EIA con el profesor Javier Amaya.
 
 Aplicación en Streamlit para estimar si una solicitud de crédito quedaría aprobada y comentar ese resultado con un modelo de la cuenta de Groq.
 
-La aplicación publicada está en GitHub Pages, no en Streamlit Community Cloud:
+La aplicación va en GitHub Pages, no en Streamlit Community Cloud:
 
 https://olgakarles-lgtm.github.io/Curso_IA_EIA_2/
+
+Para publicarla, en el repositorio abre Settings, Pages, elige Deploy from a branch, la rama `main` y la carpeta `/docs`, y guarda. El sitio queda activo en uno o dos minutos.
 
 GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el navegador con [stlite](https://github.com/whitphx/stlite). El modelo se calcula en ese mismo navegador. La clave de Groq se escribe en el panel lateral, se usa solo en la sesión y no queda en el repositorio.
 
