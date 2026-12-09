@@ -1,0 +1,642 @@
+{
+  "dataset": "Loan.csv",
+  "rows": 20000,
+  "approval_rate": 0.239,
+  "target": "LoanApproved",
+  "positive_label": "Aprobada",
+  "negative_label": "No aprobada",
+  "excluded_features": {
+    "ApplicationDate": "Es la fecha de la solicitud, no una característica de la persona.",
+    "RiskScore": "Por sí solo separa las clases con AUC 0.987 y se reconstruye casi por completo cuando se conoce la decisión. Pedirlo en el formulario vaciaría la predicción."
+  },
+  "preprocessing": {
+    "split": "70/30 estratificado, random_state=42",
+    "encoding": "LabelEncoder sobre las variables categóricas, ajustado con todo el archivo porque las categorías son cerradas",
+    "scaling": "StandardScaler ajustado solo con entrenamiento",
+    "balancing": "SMOTE 1:1, random_state=42, solo sobre entrenamiento",
+    "threshold": 0.5
+  },
+  "selection_rule": "Mayor F1 ponderado en prueba; desempate por ROC-AUC. El mejor F1 ponderado queda a menos de 0,01 de la regresión logística, que es el modelo entrenado en el notebook sobre este archivo y permite explicar cada solicitud con sus coeficientes.",
+  "best_reported_model": "HistGradientBoosting",
+  "model_name": "Regresión logística",
+  "model": {
+    "type": "logistic",
+    "coefficients": [
+      0.9125970113883982,
+      0.019099500497124947,
+      -1.5000793022956553,
+      -0.47367335562109775,
+      0.16995483654170454,
+      -0.6331510673818894,
+      -1.584323653723768,
+      -0.30729704813988135,
+      -0.050056304295877214,
+      -0.09042674028827645,
+      -0.33141768308602115,
+      0.05070529669072625,
+      -0.08050743677597705,
+      0.06235013118223157,
+      -0.005075486139146836,
+      -0.12513863293964916,
+      -1.3210399610355583,
+      -0.04657507007116982,
+      -1.0184321190689316,
+      0.35196686274889866,
+      1.393395289947382,
+      0.07814740408880147,
+      -0.029510814325541347,
+      0.41840086028795986,
+      -0.14615462820009512,
+      3.980408194251496,
+      0.08856656834280162,
+      -0.02589679699489533,
+      2.0211983017447923,
+      0.2987789331425858,
+      -4.449643797365352,
+      0.10071395128033064,
+      -8.13917806369405
+    ],
+    "intercept": -7.712299280141218,
+    "threshold": 0.5
+  },
+  "scaler": {
+    "mean": [
+      39.67464285714286,
+      59192.28814285714,
+      571.3230714285714,
+      0.21642857142857144,
+      1.889,
+      17.448714285714285,
+      24908.390428571427,
+      54.06514285714286,
+      1.2621428571428572,
+      1.5150714285714286,
+      1.415142857142857,
+      456.38235714285713,
+      0.28638803021300313,
+      3.0251428571428574,
+      0.9879285714285714,
+      0.2850256411709023,
+      0.05228571428571428,
+      1.8408571428571427,
+      0.09971428571428571,
+      24.011785714285715,
+      14.925071428571428,
+      4937.175571428572,
+      1775.0817142857143,
+      97661.82807142856,
+      36453.926785714284,
+      4895.860440476191,
+      0.7994279575668664,
+      5.0175,
+      72922.9085,
+      0.23930114042857145,
+      0.23945875208261175,
+      911.9097460579791,
+      0.401166117312166
+    ],
+    "scale": [
+      11.675459606169948,
+      39664.04579458007,
+      50.97113311048055,
+      0.5534451468865229,
+      1.4113698006850346,
+      11.355826625435013,
+      13495.155011473875,
+      24.569581352492246,
+      0.765969773475136,
+      1.3897281319064694,
+      1.2854457179817245,
+      242.63507081361834,
+      0.16026123896220365,
+      1.7430914596585843,
+      0.9809237602736451,
+      0.16021385920449827,
+      0.22260260188808872,
+      1.317666490274317,
+      0.29961866920933933,
+      4.915217299055941,
+      8.363502341930047,
+      6667.364849733393,
+      2220.1083918281183,
+      121343.65482011445,
+      48479.31248378158,
+      3252.8207603196024,
+      0.12060371729123985,
+      2.249773202855282,
+      118368.76986789022,
+      0.035336754293060595,
+      0.04205495911483192,
+      671.4603305363312,
+      0.3382992271261145
+    ]
+  },
+  "features": [
+    "Age",
+    "AnnualIncome",
+    "CreditScore",
+    "EmploymentStatus",
+    "EducationLevel",
+    "Experience",
+    "LoanAmount",
+    "LoanDuration",
+    "MaritalStatus",
+    "NumberOfDependents",
+    "HomeOwnershipStatus",
+    "MonthlyDebtPayments",
+    "CreditCardUtilizationRate",
+    "NumberOfOpenCreditLines",
+    "NumberOfCreditInquiries",
+    "DebtToIncomeRatio",
+    "BankruptcyHistory",
+    "LoanPurpose",
+    "PreviousLoanDefaults",
+    "PaymentHistory",
+    "LengthOfCreditHistory",
+    "SavingsAccountBalance",
+    "CheckingAccountBalance",
+    "TotalAssets",
+    "TotalLiabilities",
+    "MonthlyIncome",
+    "UtilityBillsPaymentHistory",
+    "JobTenure",
+    "NetWorth",
+    "BaseInterestRate",
+    "InterestRate",
+    "MonthlyLoanPayment",
+    "TotalDebtToIncomeRatio"
+  ],
+  "feature_spec": {
+    "Age": {
+      "type": "numeric",
+      "min": 18.0,
+      "max": 80.0,
+      "median": 40.0
+    },
+    "AnnualIncome": {
+      "type": "numeric",
+      "min": 15000.0,
+      "max": 485341.0,
+      "median": 48566.0
+    },
+    "CreditScore": {
+      "type": "numeric",
+      "min": 343.0,
+      "max": 712.0,
+      "median": 578.0
+    },
+    "EmploymentStatus": {
+      "type": "categorical",
+      "mapping": {
+        "Employed": 0,
+        "Self-Employed": 1,
+        "Unemployed": 2
+      },
+      "classes": [
+        "Employed",
+        "Self-Employed",
+        "Unemployed"
+      ]
+    },
+    "EducationLevel": {
+      "type": "categorical",
+      "mapping": {
+        "Associate": 0,
+        "Bachelor": 1,
+        "Doctorate": 2,
+        "High School": 3,
+        "Master": 4
+      },
+      "classes": [
+        "Associate",
+        "Bachelor",
+        "Doctorate",
+        "High School",
+        "Master"
+      ]
+    },
+    "Experience": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 61.0,
+      "median": 17.0
+    },
+    "LoanAmount": {
+      "type": "numeric",
+      "min": 3674.0,
+      "max": 184732.0,
+      "median": 21914.5
+    },
+    "LoanDuration": {
+      "type": "numeric",
+      "min": 12.0,
+      "max": 120.0,
+      "median": 48.0
+    },
+    "MaritalStatus": {
+      "type": "categorical",
+      "mapping": {
+        "Divorced": 0,
+        "Married": 1,
+        "Single": 2,
+        "Widowed": 3
+      },
+      "classes": [
+        "Divorced",
+        "Married",
+        "Single",
+        "Widowed"
+      ]
+    },
+    "NumberOfDependents": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 5.0,
+      "median": 1.0
+    },
+    "HomeOwnershipStatus": {
+      "type": "categorical",
+      "mapping": {
+        "Mortgage": 0,
+        "Other": 1,
+        "Own": 2,
+        "Rent": 3
+      },
+      "classes": [
+        "Mortgage",
+        "Other",
+        "Own",
+        "Rent"
+      ]
+    },
+    "MonthlyDebtPayments": {
+      "type": "numeric",
+      "min": 50.0,
+      "max": 2919.0,
+      "median": 402.0
+    },
+    "CreditCardUtilizationRate": {
+      "type": "numeric",
+      "min": 0.000974490752839952,
+      "max": 0.9173800815542682,
+      "median": 0.2666726020550306
+    },
+    "NumberOfOpenCreditLines": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 13.0,
+      "median": 3.0
+    },
+    "NumberOfCreditInquiries": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 7.0,
+      "median": 1.0
+    },
+    "DebtToIncomeRatio": {
+      "type": "numeric",
+      "min": 0.0017200290084425716,
+      "max": 0.9022526895282088,
+      "median": 0.2644540175411533
+    },
+    "BankruptcyHistory": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.0
+    },
+    "LoanPurpose": {
+      "type": "categorical",
+      "mapping": {
+        "Auto": 0,
+        "Debt Consolidation": 1,
+        "Education": 2,
+        "Home": 3,
+        "Other": 4
+      },
+      "classes": [
+        "Auto",
+        "Debt Consolidation",
+        "Education",
+        "Home",
+        "Other"
+      ]
+    },
+    "PreviousLoanDefaults": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.0
+    },
+    "PaymentHistory": {
+      "type": "numeric",
+      "min": 8.0,
+      "max": 45.0,
+      "median": 24.0
+    },
+    "LengthOfCreditHistory": {
+      "type": "numeric",
+      "min": 1.0,
+      "max": 29.0,
+      "median": 15.0
+    },
+    "SavingsAccountBalance": {
+      "type": "numeric",
+      "min": 73.0,
+      "max": 200089.0,
+      "median": 2986.0
+    },
+    "CheckingAccountBalance": {
+      "type": "numeric",
+      "min": 24.0,
+      "max": 52572.0,
+      "median": 1116.0
+    },
+    "TotalAssets": {
+      "type": "numeric",
+      "min": 2098.0,
+      "max": 2619627.0,
+      "median": 60699.0
+    },
+    "TotalLiabilities": {
+      "type": "numeric",
+      "min": 372.0,
+      "max": 1417302.0,
+      "median": 22203.0
+    },
+    "MonthlyIncome": {
+      "type": "numeric",
+      "min": 1250.0,
+      "max": 25000.0,
+      "median": 4034.75
+    },
+    "UtilityBillsPaymentHistory": {
+      "type": "numeric",
+      "min": 0.259203057820703,
+      "max": 0.9994327597206204,
+      "median": 0.8209617609728834
+    },
+    "JobTenure": {
+      "type": "numeric",
+      "min": 0.0,
+      "max": 16.0,
+      "median": 5.0
+    },
+    "NetWorth": {
+      "type": "numeric",
+      "min": 1000.0,
+      "max": 2603208.0,
+      "median": 32855.5
+    },
+    "BaseInterestRate": {
+      "type": "numeric",
+      "min": 0.130101,
+      "max": 0.405029,
+      "median": 0.236157
+    },
+    "InterestRate": {
+      "type": "numeric",
+      "min": 0.11330959480453648,
+      "max": 0.4467873210539924,
+      "median": 0.23538998993717786
+    },
+    "MonthlyLoanPayment": {
+      "type": "numeric",
+      "min": 97.03019288626983,
+      "max": 10892.629519897173,
+      "median": 728.5114515123852
+    },
+    "TotalDebtToIncomeRatio": {
+      "type": "numeric",
+      "min": 0.016043211209529867,
+      "max": 4.647656816403158,
+      "median": 0.30271146497209966
+    }
+  },
+  "metrics": {
+    "model": "Regresión logística",
+    "accuracy": 0.9458333333333333,
+    "precision_weighted": 0.9499977848377195,
+    "recall_weighted": 0.9458333333333333,
+    "f1_weighted": 0.9468828940075091,
+    "f1_approved": 0.8933377092221858,
+    "roc_auc": 0.9898772749404214
+  },
+  "confusion_matrix": {
+    "labels": [
+      "No aprobada",
+      "Aprobada"
+    ],
+    "counts": [
+      [
+        4314,
+        252
+      ],
+      [
+        73,
+        1361
+      ]
+    ]
+  },
+  "leaderboard": [
+    {
+      "model": "HistGradientBoosting",
+      "accuracy": 0.9533333333333334,
+      "precision_weighted": 0.9543404444444443,
+      "recall_weighted": 0.9533333333333334,
+      "f1_weighted": 0.9536883486109814,
+      "f1_approved": 0.9045671438309475,
+      "roc_auc": 0.9895110363361234
+    },
+    {
+      "model": "XGBoost",
+      "accuracy": 0.9521666666666667,
+      "precision_weighted": 0.9525512278401737,
+      "recall_weighted": 0.9521666666666667,
+      "f1_weighted": 0.9523298881731344,
+      "f1_approved": 0.9009319986192613,
+      "roc_auc": 0.9897387518319566
+    },
+    {
+      "model": "Regresión logística",
+      "accuracy": 0.9458333333333333,
+      "precision_weighted": 0.9499977848377195,
+      "recall_weighted": 0.9458333333333333,
+      "f1_weighted": 0.9468828940075091,
+      "f1_approved": 0.8933377092221858,
+      "roc_auc": 0.9898772749404214
+    },
+    {
+      "model": "SGDClassifier",
+      "accuracy": 0.942,
+      "precision_weighted": 0.9463325077934693,
+      "recall_weighted": 0.942,
+      "f1_weighted": 0.9431294885056258,
+      "f1_approved": 0.8858267716535433,
+      "roc_auc": 0.9887874172755879
+    },
+    {
+      "model": "Gradient Boosting",
+      "accuracy": 0.9321666666666667,
+      "precision_weighted": 0.9372381714285715,
+      "recall_weighted": 0.9321666666666667,
+      "f1_weighted": 0.9335598426486897,
+      "f1_approved": 0.8669499836547891,
+      "roc_auc": 0.9837929490363251
+    },
+    {
+      "model": "Extra Trees",
+      "accuracy": 0.926,
+      "precision_weighted": 0.9269316072709879,
+      "recall_weighted": 0.926,
+      "f1_weighted": 0.9263967557168586,
+      "f1_approved": 0.8476321207961565,
+      "roc_auc": 0.9772065341365535
+    },
+    {
+      "model": "Random Forest",
+      "accuracy": 0.9195,
+      "precision_weighted": 0.9233143503485485,
+      "recall_weighted": 0.9195,
+      "f1_weighted": 0.9207712638484787,
+      "f1_approved": 0.8395881766854866,
+      "roc_auc": 0.9738945031220391
+    },
+    {
+      "model": "Decision Tree",
+      "accuracy": 0.882,
+      "precision_weighted": 0.8851086195552046,
+      "recall_weighted": 0.882,
+      "f1_weighted": 0.8832841051448725,
+      "f1_approved": 0.7611336032388664,
+      "roc_auc": 0.8492844143633954
+    },
+    {
+      "model": "Naive Bayes",
+      "accuracy": 0.863,
+      "precision_weighted": 0.8913124830393488,
+      "recall_weighted": 0.863,
+      "f1_weighted": 0.8695991398103013,
+      "f1_approved": 0.7592267135325131,
+      "roc_auc": 0.948273531670323
+    },
+    {
+      "model": "KNeighbors",
+      "accuracy": 0.8121666666666667,
+      "precision_weighted": 0.8637983697965849,
+      "recall_weighted": 0.8121666666666667,
+      "f1_weighted": 0.8236250116053182,
+      "f1_approved": 0.6926643032451595,
+      "roc_auc": 0.9092709530328772
+    }
+  ],
+  "profiles": {
+    "medio": {
+      "Age": 40,
+      "AnnualIncome": 48566,
+      "CreditScore": 578,
+      "EmploymentStatus": "Employed",
+      "EducationLevel": "Bachelor",
+      "Experience": 17,
+      "LoanAmount": 21914.5,
+      "LoanDuration": 48,
+      "MaritalStatus": "Married",
+      "NumberOfDependents": 1,
+      "HomeOwnershipStatus": "Mortgage",
+      "MonthlyDebtPayments": 402,
+      "CreditCardUtilizationRate": 0.266673,
+      "NumberOfOpenCreditLines": 3,
+      "NumberOfCreditInquiries": 1,
+      "DebtToIncomeRatio": 0.264454,
+      "BankruptcyHistory": 0,
+      "LoanPurpose": "Home",
+      "PreviousLoanDefaults": 0,
+      "PaymentHistory": 24,
+      "LengthOfCreditHistory": 15,
+      "SavingsAccountBalance": 2986,
+      "CheckingAccountBalance": 1116,
+      "TotalAssets": 60699,
+      "TotalLiabilities": 22203,
+      "MonthlyIncome": 4034.75,
+      "UtilityBillsPaymentHistory": 0.820962,
+      "JobTenure": 5,
+      "NetWorth": 32855.5,
+      "BaseInterestRate": 0.236157,
+      "InterestRate": 0.23539,
+      "MonthlyLoanPayment": 728.511452,
+      "TotalDebtToIncomeRatio": 0.302711
+    },
+    "aprobada": {
+      "Age": 42,
+      "AnnualIncome": 91269.5,
+      "CreditScore": 591,
+      "EmploymentStatus": "Employed",
+      "EducationLevel": "Bachelor",
+      "Experience": 20,
+      "LoanAmount": 17336.5,
+      "LoanDuration": 48,
+      "MaritalStatus": "Married",
+      "NumberOfDependents": 1,
+      "HomeOwnershipStatus": "Mortgage",
+      "MonthlyDebtPayments": 380,
+      "CreditCardUtilizationRate": 0.261464,
+      "NumberOfOpenCreditLines": 3,
+      "NumberOfCreditInquiries": 1,
+      "DebtToIncomeRatio": 0.2666,
+      "BankruptcyHistory": 0,
+      "LoanPurpose": "Home",
+      "PreviousLoanDefaults": 0,
+      "PaymentHistory": 24,
+      "LengthOfCreditHistory": 17,
+      "SavingsAccountBalance": 3051.5,
+      "CheckingAccountBalance": 1138.5,
+      "TotalAssets": 77370,
+      "TotalLiabilities": 20670,
+      "MonthlyIncome": 7572.291667,
+      "UtilityBillsPaymentHistory": 0.821014,
+      "JobTenure": 5,
+      "NetWorth": 50528.5,
+      "BaseInterestRate": 0.220878,
+      "InterestRate": 0.213638,
+      "MonthlyLoanPayment": 576.034806,
+      "TotalDebtToIncomeRatio": 0.137643
+    },
+    "rechazada": {
+      "Age": 39,
+      "AnnualIncome": 40557.5,
+      "CreditScore": 574,
+      "EmploymentStatus": "Employed",
+      "EducationLevel": "High School",
+      "Experience": 16,
+      "LoanAmount": 23566,
+      "LoanDuration": 48,
+      "MaritalStatus": "Married",
+      "NumberOfDependents": 1,
+      "HomeOwnershipStatus": "Mortgage",
+      "MonthlyDebtPayments": 409,
+      "CreditCardUtilizationRate": 0.267819,
+      "NumberOfOpenCreditLines": 3,
+      "NumberOfCreditInquiries": 1,
+      "DebtToIncomeRatio": 0.263107,
+      "BankruptcyHistory": 0,
+      "LoanPurpose": "Home",
+      "PreviousLoanDefaults": 0,
+      "PaymentHistory": 24,
+      "LengthOfCreditHistory": 14,
+      "SavingsAccountBalance": 2970.5,
+      "CheckingAccountBalance": 1110,
+      "TotalAssets": 56638,
+      "TotalLiabilities": 22646.5,
+      "MonthlyIncome": 3365.666667,
+      "UtilityBillsPaymentHistory": 0.820947,
+      "JobTenure": 5,
+      "NetWorth": 28798,
+      "BaseInterestRate": 0.241113,
+      "InterestRate": 0.242852,
+      "MonthlyLoanPayment": 791.221206,
+      "TotalDebtToIncomeRatio": 0.380934
+    }
+  },
+  "probability_note": "La probabilidad sale de un modelo entrenado con SMOTE, así que las dos clases pesaron igual durante el ajuste. Ordena solicitudes; no es el porcentaje histórico de aprobación. En este archivo se aprueba cerca del 24% de las solicitudes.",
+  "portable_check_max_abs_diff": 3.3306690738754696e-16
+}

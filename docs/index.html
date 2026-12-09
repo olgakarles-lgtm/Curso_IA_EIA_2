@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Evaluación de crédito</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.css"
+    />
+    <style>
+      html, body { margin: 0; height: 100%; background: #f4f1ea; color: #1c2421; }
+      #boot {
+        font-family: "Source Sans 3", sans-serif;
+        padding: 2.5rem 1.5rem;
+        max-width: 36rem;
+      }
+      #boot p { line-height: 1.5; }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="boot">
+        <p>Cargando la aplicación…</p>
+        <p>La primera visita descarga Python en el navegador. Puede tardar cerca de un minuto.</p>
+      </div>
+    </div>
+    <script type="module">
+      import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
+      mount(
+        {
+          entrypoint: "app.py",
+          requirements: [],
+          files: {
+            "app.py": { url: "./app.py" },
+            "model_runtime.py": { url: "./model_runtime.py" },
+            "groq_client.py": { url: "./groq_client.py" },
+            "model_card.json": { url: "./model_card.json" },
+            ".streamlit/config.toml": { url: "./.streamlit/config.toml" },
+          },
+          streamlitConfig: {
+            "client.toolbarMode": "viewer",
+            "theme.base": "light",
+            "theme.primaryColor": "#0e6b62",
+            "theme.backgroundColor": "#f4f1ea",
+            "theme.secondaryBackgroundColor": "#fffdf9",
+            "theme.textColor": "#1c2421",
+          },
+        },
+        document.getElementById("root"),
+      );
+    </script>
+  </body>
+</html>
