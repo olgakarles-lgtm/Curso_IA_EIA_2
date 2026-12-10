@@ -9,6 +9,7 @@ writes a portable model card for the Streamlit app.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +40,9 @@ from xgboost import XGBClassifier
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "Loan.csv"
 OUT = ROOT / "docs" / "model_card.json"
+SCORES = ROOT / "docs" / "test_scores.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from export_test_scores import write_scores  # noqa: E402
 
 TARGET = "LoanApproved"
 # ApplicationDate is an identifier. RiskScore alone separates the classes
@@ -262,7 +266,9 @@ def main() -> None:
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_scores(SCORES, y_test.tolist(), proba)
     print(f"Escrito {OUT}")
+    print(f"Escrito {SCORES}")
     print(json.dumps(leaderboard, indent=2, ensure_ascii=False))
 
 

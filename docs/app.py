@@ -10,7 +10,9 @@ from groq_client import chat, choose_model, list_chat_models
 from model_runtime import (
     COMPUTED_FEATURES,
     PERCENT_FEATURES,
+    evaluate_threshold,
     load_card,
+    load_test_scores,
     monthly_payment,
     outside_training_range,
     predict,
@@ -18,6 +20,8 @@ from model_runtime import (
 )
 
 CARD = load_card()
+TEST_LABELS, TEST_PROBABILITIES = load_test_scores()
+BASE_REPORT = evaluate_threshold(TEST_LABELS, TEST_PROBABILITIES, 0.5)
 
 LABELS = {
     "Age": "Edad",
@@ -262,7 +266,7 @@ def render_fields(features: list[str]) -> None:
             field(feature)
 
 
-def system_prompt(case: dict | None) -> str:
+def system_prompt(case: dict | None, threshold: float) -> str:
     metrics = CARD["metrics"]
     coefficients = sorted(
         zip(CARD["features"], CARD["model"]["coefficients"]),
@@ -283,9 +287,9 @@ Hechos del modelo:
 - Se entrenó con las 20.000 filas de Loan.csv. Se aprueba el {CARD["approval_rate"]:.1%} de esas solicitudes.
 - División 70/30 estratificada, random_state 42. Las categorías se codificaron con LabelEncoder, como en el notebook. Los números de una categoría no significan más o menos estudios, ni mejor vivienda: son códigos alfabéticos.
 - StandardScaler se ajustó solo con entrenamiento. SMOTE equilibró las dos clases solo en entrenamiento.
-- Métricas en prueba: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}.
+- Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no.
 - {leader["model"]} tuvo el F1 ponderado más alto ({leader["f1_weighted"]:.3f}). La regresión logística quedó muy cerca y tiene el mejor ROC-AUC, por eso es el modelo de la aplicación: la probabilidad se puede explicar.
-- Umbral de la clase: 0,5 sobre la probabilidad de aprobación.
+- Umbral de decisión elegido ahora: {threshold:.2f}. Si la probabilidad de aprobación es mayor o igual que ese umbral, la clase es aprobada. Lo mueve quien usa la aplicación en la sección de estadísticos. Subirlo reduce el Error Tipo I (aprobar una solicitud que no se aprobó) y aumenta el Error Tipo II (rechazar una que sí se aprobó). Bajarlo hace lo contrario.
 - {CARD["probability_note"]}
 - No se pide RiskScore. {CARD["excluded_features"]["RiskScore"]}
 - ApplicationDate tampoco entra. {CARD["excluded_features"]["ApplicationDate"]}
@@ -341,9 +345,10 @@ def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
 
 
 def local_reading(result: dict) -> str:
-    distance = abs(result["p_approved"] - 0.5)
+    threshold = float(result["threshold"])
+    distance = abs(result["p_approved"] - threshold)
     if distance < 0.08:
-        reach = "queda junto al umbral de 0,5. Un cambio moderado en el ingreso, la tasa o el monto puede cambiar la clase."
+        reach = "queda junto al umbral. Un cambio moderado en el ingreso, la tasa o el monto puede cambiar la clase."
     elif distance < 0.2:
         reach = "se separa del umbral, sin ser un extremo. La clase es la más probable dentro del modelo, con margen moderado."
     else:
@@ -351,7 +356,8 @@ def local_reading(result: dict) -> str:
     probability = _percent(result["p_class"]).replace(" %", "")
     return (
         f"La clase predicha es {result['label']}, con {probability} % de probabilidad asignada a esa clase. "
-        f"La probabilidad de aprobación es {_percent(result['p_approved'])} y {reach}"
+        f"La probabilidad de aprobación es {_percent(result['p_approved'])} y el umbral elegido es {_percent(threshold)}. "
+        f"Esa probabilidad {reach}"
     )
 
 
@@ -370,7 +376,7 @@ def connect(api_key: str) -> None:
     st.session_state.just_connected = True
 
 
-def ask_analyst(user_text: str, case: dict | None, temperature: float) -> str:
+def ask_analyst(user_text: str, case: dict | None, temperature: float, threshold: float) -> str:
     api_key = st.session_state.get("groq_key", "")
     model = st.session_state.get("groq_model", "")
     if not api_key or not model:
@@ -378,7 +384,7 @@ def ask_analyst(user_text: str, case: dict | None, temperature: float) -> str:
     history = list(st.session_state.messages[-10:])
     if not history or history[-1] != {"role": "user", "content": user_text}:
         history.append({"role": "user", "content": user_text})
-    messages = [{"role": "system", "content": system_prompt(case)}, *history]
+    messages = [{"role": "system", "content": system_prompt(case, threshold)}, *history]
     return chat(api_key, model, messages, temperature=temperature)
 
 
@@ -391,7 +397,7 @@ def comment_on_result(values: dict, result: dict, flags: list[dict]) -> None:
         + json.dumps(case, ensure_ascii=False)
     )
     try:
-        text = ask_analyst(prompt, case, temperature=0.2)
+        text = ask_analyst(prompt, case, temperature=0.2, threshold=float(result["threshold"]))
     except Exception as error:
         st.session_state.commentary_error = str(error)
         return
@@ -457,6 +463,21 @@ def inject_css() -> None:
             color: #6d6458;
             margin: 0.8rem 0 0.2rem 0;
         }
+        .section-head { margin: 0.2rem 0 0.8rem 0; }
+        .section-head h2 { margin: 0; font-size: 1.55rem; color: #1c2421; }
+        .section-head p { color: #4d5854; max-width: 46rem; margin: 0.4rem 0 0 0; }
+        .matrix { width: 100%; border-collapse: collapse; margin: 0.4rem 0 0.8rem 0; }
+        .matrix th, .matrix td {
+            border: 1px solid #e4ddd2;
+            padding: 0.7rem 0.75rem;
+            text-align: center;
+            vertical-align: middle;
+        }
+        .matrix th { background: #f7f4ee; color: #3e4744; font-weight: 600; }
+        .matrix td strong { display: block; font-size: 1.25rem; color: #1c2421; }
+        .matrix td span { color: #5c6763; font-size: 0.85rem; }
+        .matrix td.hit { background: #f3faf7; }
+        .matrix td.error { background: #fdf7f6; }
         </style>
         """,
         unsafe_allow_html=True,
@@ -488,29 +509,148 @@ def render_sidebar() -> None:
         else:
             st.info("Sin conectar, la estimación funciona igual. El comentario del analista espera la clave.")
 
-        st.divider()
-        metrics = CARD["metrics"]
-        st.markdown("**Modelo en la aplicación**")
-        st.markdown(CARD["model_name"])
-        stat_left, stat_right = st.columns(2)
-        stat_left.metric("ROC-AUC", f"{metrics['roc_auc']:.3f}")
-        stat_right.metric("F1", f"{metrics['f1_weighted']:.3f}")
-        st.caption(
-            "Prueba de 6.000 solicitudes. "
-            f"Exactitud {metrics['accuracy']:.1%}. "
-            "El puntaje de riesgo interno del archivo no se usa: casi copia la decisión."
+
+def _count(value: int) -> str:
+    return f"{int(value):,}".replace(",", ".")
+
+
+def _movement(current: int, baseline: int, name: str) -> str:
+    diff = current - baseline
+    if diff == 0:
+        return f"{name} no cambia"
+    direction = "sube" if diff > 0 else "baja"
+    return f"{name} {direction} en {_count(abs(diff))}"
+
+
+def render_statistics() -> float:
+    st.markdown(
+        """
+        <div class="section-head">
+          <p class="eyebrow">Sección 1</p>
+          <h2>Estadísticos y errores</h2>
+          <p>Estas cifras salen de las 6.000 solicitudes de prueba. El ROC-AUC no depende del umbral: mide si el modelo ordena bien las probabilidades. La exactitud, el F1 y la matriz sí cambian con el umbral que elijas.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    roc_auc = CARD["metrics"]["roc_auc"]
+    auc_col, note_col = st.columns([0.35, 0.65])
+    auc_col.metric("ROC-AUC", f"{roc_auc:.3f}")
+    note_col.caption(
+        f"Modelo: {CARD['model_name']}. En el umbral 0,5 de la ficha, "
+        f"la exactitud es {_percent(BASE_REPORT['accuracy'])} y el F1 ponderado es {BASE_REPORT['f1_weighted']:.3f}."
+    )
+    threshold = st.slider(
+        "Umbral de decisión",
+        min_value=0.01,
+        max_value=0.99,
+        value=0.50,
+        step=0.01,
+        format="%.2f",
+        key="decision_threshold",
+        help=(
+            "Probabilidad mínima para predecir que la solicitud se aprobaría. "
+            "Subirlo reduce el Error Tipo I y aumenta el Error Tipo II."
+        ),
+    )
+    report = evaluate_threshold(TEST_LABELS, TEST_PROBABILITIES, threshold)
+    st.caption(
+        f"Con el umbral en {_percent(threshold)} se predice aprobada si la probabilidad llega a ese valor. "
+        "Subirlo aprueba menos casos: baja el Error Tipo I y sube el Error Tipo II. Bajarlo hace lo contrario."
+    )
+
+    accuracy_col, f1_col, f1_pos_col = st.columns(3)
+    accuracy_col.metric("Exactitud", _percent(report["accuracy"]))
+    f1_col.metric("F1 ponderado", f"{report['f1_weighted']:.3f}")
+    f1_pos_col.metric("F1 de aprobadas", f"{report['f1_approved']:.3f}")
+
+    type_i, type_ii = st.columns(2)
+    with type_i:
+        st.markdown("**Error Tipo I · falso positivo**")
+        st.markdown(
+            "El modelo aprueba una solicitud que en la prueba no fue aprobada. "
+            "Es el error de dar por buena una solicitud que el archivo rechazó."
         )
-        with st.expander("Comparación del notebook"):
-            st.markdown(CARD["selection_rule"])
-            for row in CARD["leaderboard"]:
-                mark = " · en uso" if row["model"] == CARD["model_name"] else ""
-                st.write(
-                    f"{row['model']}{mark}: F1 {row['f1_weighted']:.3f} · AUC {row['roc_auc']:.3f}"
-                )
-            st.caption(
-                "SVC figuraba en la lista del notebook. Con 20.000 filas y probabilidades "
-                "no termina en un tiempo razonable, y esa celda no se ejecutó sobre Loan.csv."
-            )
+        count_col, rate_col = st.columns(2)
+        count_col.metric("Casos", _count(report["fp"]))
+        rate_col.metric("Tasa", _percent(report["type_i_rate"]))
+        st.caption(
+            f"La tasa es esos casos entre las {_count(report['actual_negative'])} solicitudes realmente no aprobadas."
+        )
+    with type_ii:
+        st.markdown("**Error Tipo II · falso negativo**")
+        st.markdown(
+            "El modelo rechaza una solicitud que en la prueba sí fue aprobada. "
+            "Es el error de dejar fuera una solicitud que el archivo aceptó."
+        )
+        count_col, rate_col = st.columns(2)
+        count_col.metric("Casos", _count(report["fn"]))
+        rate_col.metric("Tasa", _percent(report["type_ii_rate"]))
+        st.caption(
+            f"La tasa es esos casos entre las {_count(report['actual_positive'])} solicitudes realmente aprobadas."
+        )
+
+    hits_col, errors_col, error_rate_col = st.columns(3)
+    hits_col.metric("Aciertos", _count(report["hits"]))
+    errors_col.metric("Errores", _count(report["errors"]))
+    error_rate_col.metric("Tasa de error", _percent(report["error_rate"]))
+    st.caption(
+        f"Aciertos = verdaderos negativos + verdaderos positivos "
+        f"({_count(report['tn'])} + {_count(report['tp'])}). "
+        f"Errores = Tipo I + Tipo II ({_count(report['fp'])} + {_count(report['fn'])}), "
+        f"sobre {_count(report['n'])} solicitudes."
+    )
+    if abs(threshold - 0.5) >= 0.005:
+        st.caption(
+            "Frente al umbral 0,5: "
+            + _movement(report["fp"], BASE_REPORT["fp"], "el Error Tipo I")
+            + " y "
+            + _movement(report["fn"], BASE_REPORT["fn"], "el Error Tipo II")
+            + "."
+        )
+
+    st.markdown('<p class="section-label">Matriz de confusión</p>', unsafe_allow_html=True)
+    st.markdown(
+        f"""
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Predicho: no aprobada</th>
+              <th>Predicho: aprobada</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th>Real: no aprobada</th>
+              <td class="hit"><span>Acierto</span><strong>{_count(report["tn"])}</strong></td>
+              <td class="error"><span>Error Tipo I</span><strong>{_count(report["fp"])}</strong></td>
+            </tr>
+            <tr>
+              <th>Real: aprobada</th>
+              <td class="error"><span>Error Tipo II</span><strong>{_count(report["fn"])}</strong></td>
+              <td class="hit"><span>Acierto</span><strong>{_count(report["tp"])}</strong></td>
+            </tr>
+          </tbody>
+        </table>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        f"De las solicitudes que el modelo aprueba, {_percent(report['precision_approved'])} sí estaban aprobadas "
+        f"(precisión). De las que sí se aprobaron, reconoce {_percent(report['recall_approved'])} "
+        f"(sensibilidad). Entre las no aprobadas acierta el {_percent(report['specificity'])} (especificidad)."
+    )
+    with st.expander("Comparación del notebook, en el umbral 0,5"):
+        st.markdown(CARD["selection_rule"])
+        for row in CARD["leaderboard"]:
+            mark = " · en uso" if row["model"] == CARD["model_name"] else ""
+            st.write(f"{row['model']}{mark}: F1 {row['f1_weighted']:.3f} · AUC {row['roc_auc']:.3f}")
+        st.caption(
+            "SVC figuraba en la lista del notebook. Con 20.000 filas y probabilidades "
+            "no termina en un tiempo razonable, y esa celda no se ejecutó sobre Loan.csv."
+        )
+    return float(threshold)
 
 
 def render_result(values: dict, result: dict, flags: list[dict]) -> None:
@@ -521,7 +661,7 @@ def render_result(values: dict, result: dict, flags: list[dict]) -> None:
         <div class="result {kind}">
           <p class="eyebrow">Resultado del modelo</p>
           <h2>{result["label"]}</h2>
-          <p class="quiet">Probabilidad de aprobación {_percent(result["p_approved"])}</p>
+          <p class="quiet">Probabilidad de aprobación {_percent(result["p_approved"])}. Umbral {_percent(result["threshold"])}.</p>
           <div class="bar"><span style="width:{width}%"></span></div>
           <p class="quiet">Probabilidad de la clase predicha: {_percent(result["p_class"])}</p>
         </div>
@@ -559,17 +699,16 @@ def render_result(values: dict, result: dict, flags: list[dict]) -> None:
     )
 
 
-def render_chat() -> None:
+def render_chat(threshold: float) -> None:
     st.markdown('<p class="section-label">Analista</p>', unsafe_allow_html=True)
     if st.session_state.get("commentary_error"):
         st.warning(st.session_state.commentary_error)
         if st.button("Reintentar el comentario", use_container_width=True):
-            if st.session_state.get("application") and st.session_state.get("result"):
-                comment_on_result(
-                    st.session_state["application"],
-                    st.session_state.result,
-                    st.session_state.get("flags") or [],
-                )
+            application = st.session_state.get("application")
+            if application:
+                result = predict(CARD, application, threshold=threshold)
+                st.session_state.result = result
+                comment_on_result(application, result, st.session_state.get("flags") or [])
                 st.rerun()
     for message in st.session_state.messages:
         with st.chat_message(message["role"]):
@@ -580,7 +719,12 @@ def render_chat() -> None:
     if prompt:
         st.session_state.messages.append({"role": "user", "content": prompt})
         try:
-            answer = ask_analyst(prompt, st.session_state.get("case"), temperature=0.3)
+            answer = ask_analyst(
+                prompt,
+                st.session_state.get("case"),
+                temperature=0.3,
+                threshold=threshold,
+            )
         except Exception as error:
             st.session_state.messages.append(
                 {"role": "assistant", "content": f"No pude consultar Groq. {error}"}
@@ -620,83 +764,102 @@ def main() -> None:
         """
         <div class="hero">
           <p class="eyebrow">Estudio de riesgo de crédito</p>
-          <h1>¿Esta solicitud se aprobaría?</h1>
-          <p class="lede">Completa la solicitud como lo haría una persona. El modelo estima la clase y, si conectas Groq, el analista explica qué alcanza a decir esa probabilidad.</p>
+          <h1>Evaluación de crédito</h1>
+          <p class="lede">Primero mira cómo se equivoca el modelo y elige el umbral. Después evalúa una solicitud con ese mismo corte.</p>
         </div>
         """,
         unsafe_allow_html=True,
     )
-
-    form_column, result_column = st.columns([1.12, 0.88], gap="large")
-    with form_column:
-        profile_label = st.radio(
-            "Punto de partida",
-            [label for _, label in PROFILES],
-            horizontal=True,
-            key="profile_label",
-            help="Rellena el formulario con el perfil medio, uno que en el archivo suele aprobarse, o uno que suele rechazarse.",
+    with st.container(border=True):
+        threshold = render_statistics()
+    st.write("")
+    with st.container(border=True):
+        st.markdown(
+            f"""
+            <div class="section-head">
+              <p class="eyebrow">Sección 2</p>
+              <h2>Formulario de la solicitud</h2>
+              <p>La clase usa el umbral de {_percent(threshold)} elegido arriba. La probabilidad no cambia con el umbral; cambia el corte a partir del cual cuenta como aprobada.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-        if PROFILE_BY_LABEL[profile_label] != st.session_state.get("profile_name"):
-            apply_profile(PROFILE_BY_LABEL[profile_label])
-            st.rerun()
 
-        with st.form("solicitud"):
-            st.markdown('<p class="section-label">Capacidad de pago</p>', unsafe_allow_html=True)
-            render_fields(CAPACITY_FIELDS)
-            st.markdown('<p class="section-label">Crédito</p>', unsafe_allow_html=True)
-            render_fields(CREDIT_FIELDS)
-            st.caption(
-                "La cuota se calcula con la fórmula de anualidad del archivo, a partir del monto, la tasa y el plazo. "
-                "La deuda total sobre ingreso suma esa cuota a las deudas actuales y la divide entre el ingreso mensual."
+        form_column, result_column = st.columns([1.12, 0.88], gap="large")
+        with form_column:
+            profile_label = st.radio(
+                "Punto de partida",
+                [label for _, label in PROFILES],
+                horizontal=True,
+                key="profile_label",
+                help="Rellena el formulario con el perfil medio, uno que en el archivo suele aprobarse, o uno que suele rechazarse.",
             )
-            st.markdown('<p class="section-label">Persona e historial</p>', unsafe_allow_html=True)
-            render_fields(PERSON_FIELDS)
-            st.markdown('<p class="section-label">Resto de la solicitud</p>', unsafe_allow_html=True)
-            render_fields(SECONDARY_FIELDS)
-            submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
+            if PROFILE_BY_LABEL[profile_label] != st.session_state.get("profile_name"):
+                apply_profile(PROFILE_BY_LABEL[profile_label])
+                st.rerun()
 
-        if submitted:
-            values = build_application()
-            result = predict(CARD, values)
-            flags = outside_training_range(CARD, values)
-            st.session_state["application"] = values
-            st.session_state.result = result
-            st.session_state.flags = flags
-            st.session_state.commentary_error = ""
-            if st.session_state.get("groq_key"):
-                comment_on_result(values, result, flags)
-            else:
-                st.session_state.case = case_for_agent(values, result, flags)
-                st.session_state.commentary_error = (
-                    "La estimación está lista. Conecta la clave de Groq para que el analista comente este resultado."
+            with st.form("solicitud"):
+                st.markdown('<p class="section-label">Capacidad de pago</p>', unsafe_allow_html=True)
+                render_fields(CAPACITY_FIELDS)
+                st.markdown('<p class="section-label">Crédito</p>', unsafe_allow_html=True)
+                render_fields(CREDIT_FIELDS)
+                st.caption(
+                    "La cuota se calcula con la fórmula de anualidad del archivo, a partir del monto, la tasa y el plazo. "
+                    "La deuda total sobre ingreso suma esa cuota a las deudas actuales y la divide entre el ingreso mensual."
                 )
+                st.markdown('<p class="section-label">Persona e historial</p>', unsafe_allow_html=True)
+                render_fields(PERSON_FIELDS)
+                st.markdown('<p class="section-label">Resto de la solicitud</p>', unsafe_allow_html=True)
+                render_fields(SECONDARY_FIELDS)
+                submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
 
-    with result_column:
-        if (
-            st.session_state.pop("just_connected", False)
-            and st.session_state.get("groq_key")
-            and st.session_state.get("application")
-            and st.session_state.get("result")
-        ):
-            comment_on_result(
-                st.session_state["application"],
-                st.session_state.result,
-                st.session_state.get("flags") or [],
-            )
-        if st.session_state.get("result"):
-            render_result(st.session_state["application"], st.session_state.result, st.session_state.get("flags") or [])
-        else:
-            st.markdown(
-                """
-                <div class="result">
-                  <p class="eyebrow">Resultado</p>
-                  <h2>Todavía sin evaluar</h2>
-                  <p class="quiet">Ajusta la solicitud y pulsa Evaluar. Verás la clase, la probabilidad y los datos que más movieron la estimación.</p>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-        render_chat()
+            if submitted:
+                values = build_application()
+                result = predict(CARD, values, threshold=threshold)
+                flags = outside_training_range(CARD, values)
+                st.session_state["application"] = values
+                st.session_state.result = result
+                st.session_state.flags = flags
+                st.session_state.commentary_error = ""
+                if st.session_state.get("groq_key"):
+                    comment_on_result(values, result, flags)
+                else:
+                    st.session_state.case = case_for_agent(values, result, flags)
+                    st.session_state.commentary_error = (
+                        "La estimación está lista. Conecta la clave de Groq para que el analista comente este resultado."
+                    )
+
+        with result_column:
+            application = st.session_state.get("application")
+            live_result = predict(CARD, application, threshold=threshold) if application else None
+            if (
+                st.session_state.pop("just_connected", False)
+                and st.session_state.get("groq_key")
+                and application
+                and live_result
+            ):
+                comment_on_result(application, live_result, st.session_state.get("flags") or [])
+                st.session_state.result = live_result
+            if live_result:
+                render_result(application, live_result, st.session_state.get("flags") or [])
+                stored = st.session_state.get("result")
+                if stored and abs(float(stored["threshold"]) - threshold) > 1e-9:
+                    st.caption(
+                        "El comentario del analista se hizo con otro umbral. "
+                        "Pulsa Evaluar solicitud para actualizarlo."
+                    )
+            else:
+                st.markdown(
+                    """
+                    <div class="result">
+                      <p class="eyebrow">Resultado</p>
+                      <h2>Todavía sin evaluar</h2>
+                      <p class="quiet">Ajusta la solicitud y pulsa Evaluar. Verás la clase, la probabilidad y los datos que más movieron la estimación.</p>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            render_chat(threshold)
 
 
 if __name__ == "__main__":
