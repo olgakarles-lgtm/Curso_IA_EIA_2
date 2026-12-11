@@ -305,7 +305,7 @@ def _widget_default(feature: str, raw) -> object:
 def _zero_widget(feature: str) -> object:
     spec = CARD["feature_spec"][feature]
     if spec["type"] == "categorical":
-        return spec["reference"]
+        return None
     if feature in YES_NO:
         return "No"
     return 0
@@ -331,6 +331,8 @@ def read_widget(feature: str):
     raw = st.session_state[key]
     spec = CARD["feature_spec"][feature]
     if spec["type"] == "categorical":
+        if raw in (None, ""):
+            return None
         return str(raw)
     if feature in YES_NO:
         return 1 if raw == "Sí" else 0
@@ -359,6 +361,10 @@ def category_options(feature: str) -> list[str]:
 
 def collect_form_errors() -> list[str]:
     errors = []
+    for feature in CARD["categorical_inputs"]:
+        value = st.session_state.get(widget_key(feature))
+        if value in (None, ""):
+            errors.append(f"{LABELS[feature]}: elige una opción.")
     for feature in _number_fields:
         rule = FORM_LIMITS[feature]
         value = float(st.session_state.get(widget_key(feature), 0))
@@ -392,8 +398,10 @@ def field(feature: str) -> None:
         st.selectbox(
             LABELS[feature],
             category_options(feature),
+            index=None,
             format_func=lambda label: VALUE_LABELS.get(label, label),
             key=key,
+            placeholder="",
         )
         return
     if feature in YES_NO:
@@ -449,10 +457,13 @@ def arm_number_inputs() -> None:
 
 
 def render_fields(features: list[str]) -> None:
-    left, right = st.columns(2)
-    for index, feature in enumerate(features):
-        with left if index % 2 == 0 else right:
-            field(feature)
+    per_row = len(features) if len(features) <= 5 else 5
+    for start in range(0, len(features), per_row):
+        row = features[start : start + per_row]
+        columns = st.columns(len(row))
+        for column, feature in zip(columns, row):
+            with column:
+                field(feature)
 
 
 def current_threshold() -> float:
@@ -501,7 +512,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo. Un perfil de partida rellena las variables que se escriben (en cero, valores medios, solicitud que suele aprobarse o que suele rechazarse).
+La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -1824,26 +1835,6 @@ def page_model() -> None:
     next_section(SECTIONS[3], "Seguir al formulario")
 
 
-def show_derived(values: dict) -> None:
-    derived = derived_fields(values)
-    st.markdown('<p class="section-label">Calculado y traído del archivo</p>', unsafe_allow_html=True)
-    income_col, ratio_col = st.columns(2)
-    income_col.metric("Ingreso mensual", _money(derived["MonthlyIncome"]))
-    if derived["DebtToIncomeRatio"] is None:
-        ratio_col.metric("Deuda actual sobre ingreso", "No se calcula")
-    else:
-        ratio_col.metric("Deuda actual sobre ingreso", _percent(derived["DebtToIncomeRatio"]))
-    rate_col, score_col = st.columns(2)
-    rate_col.metric("Tasa de interés", _percent(derived["InterestRate"]))
-    score_col.metric("Puntaje de crédito", f"{int(derived['CreditScore'])} puntos")
-    st.caption(
-        "El ingreso mensual es el ingreso anual dividido entre 12. "
-        "La deuda actual sobre ingreso es las deudas mensuales divididas entre ese ingreso. "
-        f"La tasa y el puntaje son la mediana de {derived['lookup_k']} créditos parecidos, "
-        f"tomados de {_count(derived['lookup_n'])} solicitudes de referencia."
-    )
-
-
 def render_result(values: dict, result: dict, flags: list[dict]) -> None:
     kind = "ok" if result["prediction"] == 1 else "no"
     width = max(2, min(100, round(result["p_approved"] * 100)))
@@ -1860,15 +1851,19 @@ def render_result(values: dict, result: dict, flags: list[dict]) -> None:
         unsafe_allow_html=True,
     )
     st.markdown(local_reading(result))
-    income_col, ratio_col = st.columns(2)
+    income_col, ratio_col, rate_col, score_col = st.columns(4)
     income_col.metric("Ingreso mensual", _money(values["MonthlyIncome"]))
     if values.get("DebtToIncomeRatio") is None:
         ratio_col.metric("Deuda actual sobre ingreso", "No se calcula")
     else:
         ratio_col.metric("Deuda actual sobre ingreso", _percent(values["DebtToIncomeRatio"]))
-    rate_col, score_col = st.columns(2)
     rate_col.metric("Tasa de interés", _percent(values["InterestRate"]))
     score_col.metric("Puntaje de crédito", f"{int(values['CreditScore'])} puntos")
+    st.caption(
+        "El ingreso mensual es el ingreso anual dividido entre 12. "
+        "La deuda actual sobre ingreso es las deudas mensuales divididas entre ese ingreso. "
+        "La tasa y el puntaje son la mediana de créditos parecidos."
+    )
     if flags:
         names = ", ".join(LABELS[item["feature"]].lower() for item in flags)
         st.warning(f"Estos datos quedan fuera del rango del archivo: {names}. La estimación en esa zona es más frágil.")
@@ -1906,88 +1901,84 @@ def page_form() -> None:
         f"Con el umbral en {_percent(threshold)}, la solicitud queda seleccionada si la probabilidad de aprobación llega a ese valor. "
         "El mismo corte está en Desempeño del modelo."
     )
-    form_column, result_column = st.columns([1.12, 0.88], gap="large")
-    with form_column:
-        restore_inputs()
-        if "profile_label" not in st.session_state:
-            st.session_state.profile_label = dict(PROFILES)[st.session_state.profile_name]
-        profile_label = st.radio(
-            "Punto de partida",
-            [label for _, label in PROFILES],
-            horizontal=True,
-            key="profile_label",
-            help="En cero deja los números en 0 y las respuestas sí/no en No. Las categorías quedan en la clase más frecuente. Los otros perfiles rellenan con casos del archivo.",
+    restore_inputs()
+    if "profile_label" not in st.session_state:
+        st.session_state.profile_label = dict(PROFILES)[st.session_state.profile_name]
+    profile_label = st.radio(
+        "Punto de partida",
+        [label for _, label in PROFILES],
+        horizontal=True,
+        key="profile_label",
+        help="En cero deja los números en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo.",
+    )
+    if PROFILE_BY_LABEL[profile_label] != st.session_state.get("profile_name"):
+        apply_profile(PROFILE_BY_LABEL[profile_label])
+        snapshot_inputs()
+        st.rerun()
+    with st.form("solicitud"):
+        for title, features in FORM_GROUPS:
+            st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
+            render_fields(features)
+        st.caption(
+            "Los números empiezan en 0. Al hacer clic, el valor queda seleccionado y se puede escribir otro sin borrarlo antes. "
+            "Las categorías empiezan en blanco."
         )
-        if PROFILE_BY_LABEL[profile_label] != st.session_state.get("profile_name"):
-            apply_profile(PROFILE_BY_LABEL[profile_label])
-            snapshot_inputs()
-            st.rerun()
-        with st.form("solicitud"):
-            for title, features in FORM_GROUPS:
-                st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
-                render_fields(features)
-            st.caption(
-                "Los números empiezan en 0. Al hacer clic, el valor queda seleccionado y se puede escribir otro sin borrarlo antes. "
-                "El título indica la unidad."
-            )
-            st.caption(
-                "El ingreso mensual y la deuda actual sobre ingreso se calculan. "
-                "La tasa y el puntaje se traen de créditos parecidos. Esos cuatro no se escriben."
-            )
-            st.caption(
-                "Evaluar acepta un rango realista: edad de 18 a 100 años, plazo de 12 a 120 meses en múltiplos de 12 "
-                "y monto de al menos 1.000 dólares. La antigüedad no puede superar la edad."
-            )
-            st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
-            submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
-        arm_number_inputs()
+        st.caption(
+            "El ingreso mensual y la deuda actual sobre ingreso se calculan. "
+            "La tasa y el puntaje se traen de créditos parecidos. Esos cuatro no se escriben y aparecen en el resultado."
+        )
+        st.caption(
+            "Evaluar acepta un rango realista: edad de 18 a 100 años, plazo de 12 a 120 meses en múltiplos de 12 "
+            "y monto de al menos 1.000 dólares. La antigüedad no puede superar la edad."
+        )
+        st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
+        submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
+    arm_number_inputs()
+    if submitted:
+        errors = collect_form_errors()
+        if errors:
+            st.error("Revisa estos datos antes de evaluar. " + " ".join(errors))
+            submitted = False
+    if submitted:
         draft = build_application()
-        show_derived(draft)
-        if submitted:
-            errors = collect_form_errors()
-            if errors:
-                st.error("Revisa estos datos antes de evaluar. " + " ".join(errors))
-                submitted = False
-        if submitted:
-            values = dict(draft)
-            values.update(derived_fields(draft))
-            result = predict(CARD, draft, threshold=threshold)
-            flags = outside_training_range(CARD, draft)
-            st.session_state["application"] = values
-            st.session_state.result = result
-            st.session_state.flags = flags
-            st.session_state.commentary_error = ""
-            if st.session_state.get("groq_key"):
-                comment_on_result(values, result, flags)
-            else:
-                st.session_state.case = case_for_agent(values, result, flags)
-                st.session_state.commentary_error = (
-                    "La estimación está lista. Conecta la clave de Groq, más abajo, para comentar estos datos y esta predicción."
-                )
-    with result_column:
-        application = st.session_state.get("application")
-        live_result = predict(CARD, application, threshold=threshold) if application else None
-        if live_result:
-            render_result(application, live_result, st.session_state.get("flags") or [])
-            stored = st.session_state.get("result")
-            if stored and abs(float(stored["threshold"]) - threshold) > 1e-9:
-                st.caption(
-                    "El comentario del analista se hizo con otro umbral. "
-                    "Pulsa Evaluar solicitud para actualizarlo."
-                )
-            if st.session_state.get("commentary_error") or st.session_state.get("messages"):
-                st.caption("El comentario del analista está debajo del formulario.")
+        values = dict(draft)
+        values.update(derived_fields(draft))
+        result = predict(CARD, draft, threshold=threshold)
+        flags = outside_training_range(CARD, draft)
+        st.session_state["application"] = values
+        st.session_state.result = result
+        st.session_state.flags = flags
+        st.session_state.commentary_error = ""
+        if st.session_state.get("groq_key"):
+            comment_on_result(values, result, flags)
         else:
-            st.markdown(
-                """
-                <div class="result">
-                  <p class="eyebrow">Resultado</p>
-                  <h2>Todavía sin evaluar</h2>
-                  <p class="quiet">Ajusta la solicitud y pulsa Evaluar. Verás la clase, la probabilidad y los datos que más movieron la estimación.</p>
-                </div>
-                """,
-                unsafe_allow_html=True,
+            st.session_state.case = case_for_agent(values, result, flags)
+            st.session_state.commentary_error = (
+                "La estimación está lista. Conecta la clave de Groq, más abajo, para comentar estos datos y esta predicción."
             )
+    application = st.session_state.get("application")
+    live_result = predict(CARD, application, threshold=threshold) if application else None
+    if live_result:
+        render_result(application, live_result, st.session_state.get("flags") or [])
+        stored = st.session_state.get("result")
+        if stored and abs(float(stored["threshold"]) - threshold) > 1e-9:
+            st.caption(
+                "El comentario del analista se hizo con otro umbral. "
+                "Pulsa Evaluar solicitud para actualizarlo."
+            )
+        if st.session_state.get("commentary_error") or st.session_state.get("messages"):
+            st.caption("El comentario del analista está más abajo.")
+    else:
+        st.markdown(
+            """
+            <div class="result">
+              <p class="eyebrow">Resultado</p>
+              <h2>Todavía sin evaluar</h2>
+              <p class="quiet">Ajusta la solicitud y pulsa Evaluar. Verás la clase, la probabilidad y los datos que más movieron la estimación.</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
     snapshot_inputs()
     render_analyst()
 
