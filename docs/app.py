@@ -537,7 +537,11 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     )
     case_block = ""
     if case:
-        case_block = "\n\nÚltima solicitud evaluada, en JSON:\n" + json.dumps(case, ensure_ascii=False)
+        case_block = (
+            "\n\nSolicitud vigente. Es la única que puedes comentar. "
+            "La clase y la probabilidad de aprobación son las de este JSON:\n"
+            + json.dumps(case, ensure_ascii=False)
+        )
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
@@ -548,7 +552,7 @@ Hechos del modelo:
 - Se entrenó con las 20.000 filas de Loan.csv y con esas {asked} variables independientes. Se aprueba el {CARD["approval_rate"]:.1%} de esas solicitudes.
 - {CARD["preprocessing"]["split"]}. {CARD["preprocessing"]["encoding"]}
 - {CARD["preprocessing"]["scaling"]} {CARD["preprocessing"]["balancing"]}
-- Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no.
+- Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no. Esas métricas describen el modelo en el conjunto de prueba. No son la probabilidad de la solicitud que se está comentando.
 - Umbral de decisión elegido ahora: {threshold:.2f}. Si la probabilidad de aprobación es mayor o igual que ese umbral, la solicitud queda seleccionada y la clase es aprobada. Lo mueve quien usa la aplicación, arriba del formulario o en Desempeño del modelo. Subirlo reduce el Error Tipo I (aprobar una solicitud que no se aprobó) y aumenta el Error Tipo II (rechazar una que sí se aprobó). Bajarlo hace lo contrario.
 - {CARD["probability_note"]}
 - No se pide RiskScore. {CARD["excluded_features"]["RiskScore"]}
@@ -561,8 +565,8 @@ Hechos del modelo:
 - Coeficientes en log-odds. En las numéricas, el número es el efecto de subir una desviación estándar. En las categorías, es el efecto de esa clase frente a la de referencia. El resto de datos queda fijo:
 {coefficient_lines}
 
-Cuando comentes un resultado:
-1. Di la clase y cómo leer la probabilidad de esa clase.
+Cuando comentes un resultado, usa únicamente el JSON de la solicitud vigente. No uses datos, clases ni probabilidades de comentarios anteriores. Si un mensaje viejo contradice ese JSON, ignora el mensaje.
+1. Di la clase predicha y la probabilidad de aprobación de ese JSON. Esa probabilidad es la del gráfico. Si es menor que el umbral, la clase es no aprobada; si es mayor o igual, es aprobada. Esas dos cifras tienen que coincidir con el JSON.
 2. Di si queda cerca o lejos del umbral elegido y qué alcance tiene entonces la respuesta.
 3. Nombra los datos que empujan hacia aprobar y hacia rechazar, como efectos parciales.
 4. Cierra con una limitación concreta: los pesos de clase, que la tasa y el puntaje no entran al modelo, valores fuera del archivo o el hecho de que esto no es una decisión bancaria.
@@ -586,8 +590,7 @@ def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
     return {
         "clase_predicha": result["label"],
         "probabilidad_de_aprobacion": round(result["p_approved"], 4),
-        "probabilidad_de_la_clase_predicha": round(result["p_class"], 4),
-        "umbral": result["threshold"],
+        "umbral": round(float(result["threshold"]), 2),
         "ingreso_mensual": None if values.get("MonthlyIncome") is None else round(float(values["MonthlyIncome"]), 2),
         "deuda_actual_sobre_ingreso": (
             None if values.get("DebtToIncomeRatio") is None else round(float(values["DebtToIncomeRatio"]), 4)
@@ -642,33 +645,77 @@ def connect(api_key: str) -> None:
     st.session_state.just_connected = True
 
 
-def ask_analyst(user_text: str, case: dict | None, temperature: float, threshold: float) -> str:
+def result_key(result: dict) -> str:
+    """Identity of the prediction the analyst is allowed to comment."""
+    probability = round(float(result["p_approved"]), 4)
+    threshold = round(float(result["threshold"]), 2)
+    return f"{result['label']}|{probability:.4f}|{threshold:.2f}"
+
+
+def commentary_is_current(result: dict | None) -> bool:
+    if not result:
+        return False
+    return st.session_state.get("commentary_key") == result_key(result)
+
+
+def remember_evaluation(values: dict, result: dict, flags: list[dict]) -> dict:
+    """Drop every previous analyst comment and keep only this prediction."""
+    case = case_for_agent(values, result, flags)
+    st.session_state.case = case
+    st.session_state.result = result
+    st.session_state.commentary_key = result_key(result)
+    st.session_state.messages = []
+    st.session_state.commentary_error = ""
+    return case
+
+
+def ask_analyst(
+    user_text: str,
+    case: dict | None,
+    temperature: float,
+    threshold: float,
+    *,
+    fresh: bool = False,
+) -> str:
     api_key = st.session_state.get("groq_key", "")
     model = st.session_state.get("groq_model", "")
     if not api_key or not model:
         raise RuntimeError("Conecta la clave en el formulario, junto al analista Groq.")
-    history = list(st.session_state.messages[-10:])
-    if not history or history[-1] != {"role": "user", "content": user_text}:
-        history.append({"role": "user", "content": user_text})
+    if fresh:
+        history = [{"role": "user", "content": user_text}]
+    else:
+        history = [
+            message
+            for message in st.session_state.messages[-6:]
+            if message.get("role") in ("user", "assistant")
+        ]
+        if not history or history[-1] != {"role": "user", "content": user_text}:
+            history.append({"role": "user", "content": user_text})
     messages = [{"role": "system", "content": system_prompt(case, threshold)}, *history]
     return chat(api_key, model, messages, temperature=temperature)
 
 
 def comment_on_result(values: dict, result: dict, flags: list[dict]) -> None:
-    case = case_for_agent(values, result, flags)
-    st.session_state.case = case
+    case = remember_evaluation(values, result, flags)
     prompt = (
-        "El usuario acaba de pulsar Evaluar solicitud. Comenta este resultado con las cuatro partes "
-        "que tienes indicadas. Usa los datos y la predicción de este JSON. No repitas el JSON.\n\n"
+        "El usuario acaba de pulsar Evaluar solicitud. "
+        "Comenta solo esta evaluación, con las cuatro partes indicadas. "
+        "No uses ninguna solicitud anterior.\n"
+        f"Clase predicha: {result['label']}.\n"
+        f"Probabilidad de aprobación: {float(result['p_approved']):.4f}.\n"
+        f"Umbral: {float(result['threshold']):.2f}.\n"
+        "Cita exactamente esa clase y esa probabilidad de aprobación. "
+        "No cites otra clase ni otra probabilidad. No repitas el JSON.\n\n"
         + json.dumps(case, ensure_ascii=False)
     )
     try:
-        text = ask_analyst(prompt, case, temperature=0.2, threshold=float(result["threshold"]))
+        text = ask_analyst(prompt, case, temperature=0.2, threshold=float(result["threshold"]), fresh=True)
     except Exception as error:
         st.session_state.commentary_error = str(error)
+        st.session_state.messages = []
         return
     st.session_state.commentary_error = ""
-    st.session_state.messages.append({"role": "assistant", "content": text})
+    st.session_state.messages = [{"role": "assistant", "content": text}]
 
 
 def form_guide() -> str:
@@ -2529,13 +2576,11 @@ def page_form() -> None:
         result = predict(CARD, draft, threshold=threshold)
         flags = outside_training_range(CARD, draft)
         st.session_state["application"] = values
-        st.session_state.result = result
         st.session_state.flags = flags
-        st.session_state.commentary_error = ""
         if st.session_state.get("groq_key"):
             comment_on_result(values, result, flags)
         else:
-            st.session_state.case = case_for_agent(values, result, flags)
+            remember_evaluation(values, result, flags)
             st.session_state.commentary_error = (
                 "La estimación está lista. Conecta la clave de Groq, más abajo, para comentar estos datos y esta predicción."
             )
@@ -2543,13 +2588,15 @@ def page_form() -> None:
     live_result = predict(CARD, application, threshold=threshold) if application else None
     if live_result:
         render_result(application, live_result, st.session_state.get("flags") or [])
-        stored = st.session_state.get("result")
-        if stored and abs(float(stored["threshold"]) - threshold) > 1e-9:
+        comment_current = commentary_is_current(live_result)
+        if st.session_state.get("commentary_key") and not comment_current:
             st.caption(
-                "El comentario del analista se hizo con otro umbral. "
+                "El comentario del analista no corresponde a este resultado. "
                 "Pulsa Evaluar solicitud para actualizarlo."
             )
-        if st.session_state.get("commentary_error") or st.session_state.get("messages"):
+        elif comment_current and (
+            st.session_state.get("commentary_error") or st.session_state.get("messages")
+        ):
             st.caption("El comentario del analista está más abajo.")
     else:
         st.markdown(
@@ -2577,7 +2624,7 @@ def render_analyst() -> None:
     st.markdown('<p class="section-label">Analista Groq</p>', unsafe_allow_html=True)
     st.markdown(
         "La clave se usa solo en esta sesión del navegador y no se guarda en GitHub. "
-        "Al evaluar, el comentario de esta solicitud aparece aquí."
+        "Cada evaluación borra el comentario anterior y deja solo el de esta solicitud."
     )
     with st.form("conexion"):
         api_key = st.text_input("Clave API", type="password", placeholder="gsk_…")
@@ -2601,35 +2648,56 @@ def render_analyst() -> None:
     else:
         st.info("Sin conectar, el formulario sigue estimando. El comentario espera la clave.")
 
-    case = st.session_state.get("case")
-    if case:
-        st.markdown('<p class="section-label">Última solicitud</p>', unsafe_allow_html=True)
+    application = st.session_state.get("application")
+    current = predict(CARD, application, threshold=current_threshold()) if application else None
+    comment_current = commentary_is_current(current)
+    if current:
+        st.markdown('<p class="section-label">Solicitud evaluada</p>', unsafe_allow_html=True)
         one, two, three = st.columns(3)
-        one.metric("Clase", case["clase_predicha"])
-        two.metric("Probabilidad", _percent(case["probabilidad_de_aprobacion"]))
-        three.metric("Umbral usado", _percent(case["umbral"]))
+        one.metric("Clase", current["label"])
+        two.metric("Probabilidad", _percent(current["p_approved"]))
+        three.metric("Umbral usado", _percent(current["threshold"]))
     else:
         st.caption("Cuando evalúes una solicitud, aquí quedan sus datos, la clase y el comentario.")
 
-    if st.session_state.get("commentary_error"):
+    if comment_current and st.session_state.get("commentary_error"):
         st.warning(st.session_state.commentary_error)
         if st.button("Reintentar el comentario", use_container_width=True):
-            application = st.session_state.get("application")
-            if application:
-                result = predict(CARD, application, threshold=current_threshold())
-                st.session_state.result = result
-                comment_on_result(application, result, st.session_state.get("flags") or [])
+            if application and current:
+                comment_on_result(application, current, st.session_state.get("flags") or [])
                 st.rerun()
-    for message in st.session_state.messages:
-        with st.chat_message(message["role"]):
-            st.markdown(message["content"])
-    if not st.session_state.messages:
-        st.caption("Aquí aparecen el comentario del resultado y las preguntas sobre la aplicación o el modelo.")
+    if comment_current:
+        for message in st.session_state.messages:
+            with st.chat_message(message["role"]):
+                st.markdown(message["content"])
+        if not st.session_state.messages and not st.session_state.get("commentary_error"):
+            st.caption("Aquí aparece el comentario de esta evaluación.")
+    elif current:
+        st.caption("El comentario visible es solo el de la evaluación actual. Pulsa Evaluar solicitud para generarlo.")
+    else:
+        st.caption("Aquí aparece el comentario de la evaluación actual.")
     prompt = st.chat_input("Pregunta sobre el resultado, la aplicación o el modelo")
     if prompt:
+        if application and current:
+            if not comment_current:
+                case = case_for_agent(application, current, st.session_state.get("flags") or [])
+                st.session_state.case = case
+                st.session_state.result = current
+                st.session_state.commentary_key = result_key(current)
+                st.session_state.commentary_error = ""
+                st.session_state.messages = []
+        else:
+            st.session_state.case = None
+            st.session_state.commentary_key = ""
+            st.session_state.messages = []
         st.session_state.messages.append({"role": "user", "content": prompt})
         try:
-            answer = ask_analyst(prompt, st.session_state.get("case"), temperature=0.3, threshold=current_threshold())
+            answer = ask_analyst(
+                prompt,
+                st.session_state.get("case"),
+                temperature=0.3,
+                threshold=current_threshold(),
+            )
         except Exception as error:
             st.session_state.messages.append({"role": "assistant", "content": f"No pude consultar Groq. {error}"})
         else:
