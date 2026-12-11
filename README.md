@@ -12,17 +12,16 @@ https://olgakarles-lgtm.github.io/Curso_IA_EIA_2/
 
 Para publicarla, en el repositorio abre Settings, Pages, elige Deploy from a branch, la rama `main` y la carpeta `/docs`, y guarda. El sitio queda activo en uno o dos minutos.
 
-GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el navegador con [stlite](https://github.com/whitphx/stlite). El modelo se calcula en ese mismo navegador. La clave de Groq se escribe en Analista Groq, se usa solo en la sesión y no queda en el repositorio.
+GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el navegador con [stlite](https://github.com/whitphx/stlite). El modelo se calcula en ese mismo navegador. La clave de Groq se escribe en el formulario de evaluación, se usa solo en la sesión y no queda en el repositorio.
 
 ### Qué hace
 
-La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
+La interfaz tiene cuatro secciones, en el menú lateral y en la lista superior:
 
 - Descripción del problema: capítulos desplegables sobre las variables que la persona escribe, las que se calculan y las que se traen de créditos parecidos. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
 - Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable a la vez, descriptivos de las numéricas, tasas de aprobación por categoría y la correlación. La curva ROC no está en esta sección.
-- Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de las variables independientes.
-- Formulario de evaluación de crédito: pide solo lo que la persona escribe. Los números empiezan en 0 y, al hacer clic, se pueden reemplazar sin borrarlos. El ingreso mensual y la deuda sobre ingreso se calculan. La tasa y el puntaje salen de créditos parecidos. La clase usa el umbral de la sección de desempeño.
-- Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
+- Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud y la matriz de confusión. El umbral mueve el Error Tipo I y el Tipo II. Es el mismo umbral del formulario.
+- Formulario de evaluación de crédito: arriba se elige el umbral para ser seleccionado. Pide solo lo que la persona escribe. Los números empiezan en 0 y, al hacer clic, se pueden reemplazar sin borrarlos. El ingreso mensual y la deuda sobre ingreso se calculan. La tasa y el puntaje salen de créditos parecidos. Debajo, el analista Groq recibe los datos y la predicción. La clave queda solo en la sesión.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
 

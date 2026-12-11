@@ -1,4 +1,4 @@
-"""Evaluación de crédito: cinco secciones, modelo local y analista de Groq."""
+"""Evaluación de crédito: cuatro secciones, modelo local y analista de Groq en el formulario."""
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ SECTIONS = (
     "Estadísticos y análisis exploratorio",
     "Desempeño del modelo",
     "Formulario de evaluación de crédito",
-    "Analista Groq",
 )
 
 LABELS = {
@@ -502,7 +501,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cinco secciones: descripción del problema, estadísticos, desempeño del modelo, formulario y este analista. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo. Un perfil de partida rellena las variables que se escriben (en cero, valores medios, solicitud que suele aprobarse o que suele rechazarse).
+La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo. Un perfil de partida rellena las variables que se escriben (en cero, valores medios, solicitud que suele aprobarse o que suele rechazarse).
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -510,7 +509,7 @@ Hechos del modelo:
 - {CARD["preprocessing"]["split"]}. {CARD["preprocessing"]["encoding"]}
 - {CARD["preprocessing"]["scaling"]} {CARD["preprocessing"]["balancing"]}
 - Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no.
-- Umbral de decisión elegido ahora: {threshold:.2f}. Si la probabilidad de aprobación es mayor o igual que ese umbral, la clase es aprobada. Lo mueve quien usa la aplicación en Desempeño del modelo. Subirlo reduce el Error Tipo I (aprobar una solicitud que no se aprobó) y aumenta el Error Tipo II (rechazar una que sí se aprobó). Bajarlo hace lo contrario.
+- Umbral de decisión elegido ahora: {threshold:.2f}. Si la probabilidad de aprobación es mayor o igual que ese umbral, la solicitud queda seleccionada y la clase es aprobada. Lo mueve quien usa la aplicación, arriba del formulario o en Desempeño del modelo. Subirlo reduce el Error Tipo I (aprobar una solicitud que no se aprobó) y aumenta el Error Tipo II (rechazar una que sí se aprobó). Bajarlo hace lo contrario.
 - {CARD["probability_note"]}
 - No se pide RiskScore. {CARD["excluded_features"]["RiskScore"]}
 - ApplicationDate tampoco entra. {CARD["excluded_features"]["ApplicationDate"]}
@@ -528,7 +527,7 @@ Cuando comentes un resultado:
 3. Nombra los datos que empujan hacia aprobar y hacia rechazar, como efectos parciales.
 4. Cierra con una limitación concreta: los pesos de clase, que la tasa y el puntaje no entran al modelo, valores fuera del archivo o el hecho de que esto no es una decisión bancaria.
 
-No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cinco secciones, qué se escribe, qué se calcula y qué se trae del archivo, y cómo conectar Groq. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
+No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cuatro secciones, qué se escribe, qué se calcula y qué se trae del archivo, y que la clave de Groq se escribe en el formulario, debajo de la solicitud. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
 
 
 def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
@@ -609,7 +608,7 @@ def ask_analyst(user_text: str, case: dict | None, temperature: float, threshold
     api_key = st.session_state.get("groq_key", "")
     model = st.session_state.get("groq_model", "")
     if not api_key or not model:
-        raise RuntimeError("Conecta la clave en la sección Analista Groq.")
+        raise RuntimeError("Conecta la clave en el formulario, junto al analista Groq.")
     history = list(st.session_state.messages[-10:])
     if not history or history[-1] != {"role": "user", "content": user_text}:
         history.append({"role": "user", "content": user_text})
@@ -854,13 +853,15 @@ def inject_css() -> None:
         .heat { border-collapse: collapse; font-size: 0.75rem; }
         .heat th, .heat td { border: 1px solid #e6ebf0; padding: 0.35rem 0.4rem; text-align: center; white-space: nowrap; }
         .heat th { background: #f7f9fb; color: #1a2332; font-weight: 600; }
-        .matrix { width: 100%; border-collapse: collapse; margin: 0.4rem 0 0.8rem 0; }
-        .matrix th, .matrix td { border: 1px solid #d9e0e8; padding: 0.7rem 0.75rem; text-align: center; }
-        .matrix th { background: #f7f9fb; color: #33404d; }
-        .matrix td strong { display: block; font-size: 1.2rem; color: #1a2332; }
-        .matrix td span { color: #5c6b7a; font-size: 0.82rem; }
-        .matrix td.hit { background: #f4faf7; }
-        .matrix td.error { background: #fdf7f6; }
+        .matrix { width: 100%; border-collapse: separate; border-spacing: 3px; margin: 0.4rem 0 0.8rem 0; }
+        .matrix th, .matrix td { border: 0; padding: 0.85rem 0.75rem; text-align: center; }
+        .matrix th { background: #1a2332; color: #ffffff; font-weight: 700; }
+        .matrix td strong { display: block; font-size: 1.55rem; color: #ffffff; line-height: 1.15; }
+        .matrix td span { color: #ffffff; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.03em; }
+        .matrix td.tn { background: #047857; }
+        .matrix td.fp { background: #b91c1c; }
+        .matrix td.fn { background: #c2410c; }
+        .matrix td.tp { background: #1e3a8a; }
         .flow {
             display: grid;
             grid-template-columns: 1fr 1.3rem 1fr 1.3rem 1fr 1.3rem 1fr;
@@ -1187,12 +1188,12 @@ def render_sidebar() -> None:
                 args=(name,),
             )
         st.divider()
-        st.caption(f"Umbral de decisión: {_percent(current_threshold())}")
-        st.caption("Se cambia en Desempeño del modelo y el formulario lo usa.")
+        st.caption(f"Umbral para ser seleccionado: {_percent(current_threshold())}")
+        st.caption("Se elige arriba del formulario y en Desempeño del modelo.")
         if st.session_state.get("groq_model"):
             st.caption(f"Groq conectado: {st.session_state.groq_model}")
         else:
-            st.caption("Groq sin conectar. La clave se escribe en Analista Groq.")
+            st.caption("Groq sin conectar. La clave se escribe en el formulario.")
 
 
 def section_heading(eyebrow: str, title: str, text: str, *, large: bool = False) -> None:
@@ -1475,7 +1476,7 @@ def page_problem() -> None:
             (
                 "03",
                 "Umbral",
-                "El corte se elige en Desempeño del modelo. Si la probabilidad llega al umbral, la clase predicha es aprobada.",
+                "El corte se elige arriba del formulario y también en Desempeño del modelo. Si la probabilidad llega al umbral, la solicitud queda seleccionada.",
             ),
         ],
     )
@@ -1702,11 +1703,27 @@ def _movement(current: int, baseline: int, name: str) -> str:
     return f"{name} {direction} en {_count(abs(diff))}"
 
 
+def threshold_control() -> float:
+    if "threshold_slider" not in st.session_state:
+        st.session_state.threshold_slider = float(st.session_state.decision_threshold)
+    threshold = st.slider(
+        "Umbral para ser seleccionado",
+        min_value=0.01,
+        max_value=0.99,
+        step=0.01,
+        format="%.2f",
+        key="threshold_slider",
+        help="Probabilidad mínima para quedar seleccionada. Subirlo reduce el Error Tipo I y aumenta el Error Tipo II.",
+    )
+    st.session_state.decision_threshold = float(threshold)
+    return float(threshold)
+
+
 def page_model() -> None:
     section_heading(
         "Sección 3",
         "Desempeño del modelo",
-        "Las cifras son de las 6.000 solicitudes de prueba del modelo con las variables independientes. El umbral que dejes aquí es el que usa el formulario.",
+        "Las cifras son de las 6.000 solicitudes de prueba del modelo con las variables independientes. El umbral de aquí es el mismo que el de arriba del formulario.",
     )
     roc_auc = CARD["metrics"]["roc_auc"]
     auc_col, note_col = st.columns([0.4, 0.6])
@@ -1722,18 +1739,7 @@ def page_model() -> None:
         "La línea punteada es el azar. El umbral elige un punto sobre esta misma curva."
     )
     st.markdown(html_roc(CARD["roc"], roc_auc), unsafe_allow_html=True)
-    if "threshold_slider" not in st.session_state:
-        st.session_state.threshold_slider = float(st.session_state.decision_threshold)
-    threshold = st.slider(
-        "Umbral de decisión",
-        min_value=0.01,
-        max_value=0.99,
-        step=0.01,
-        format="%.2f",
-        key="threshold_slider",
-        help="Probabilidad mínima para predecir aprobada. Subirlo reduce el Error Tipo I y aumenta el Error Tipo II.",
-    )
-    st.session_state.decision_threshold = float(threshold)
+    threshold = threshold_control()
     report = evaluate_threshold(TEST_LABELS, TEST_PROBABILITIES, threshold)
     st.caption(
         f"Con el umbral en {_percent(threshold)} la clase es aprobada si la probabilidad llega a ese valor. "
@@ -1793,13 +1799,13 @@ def page_model() -> None:
           <tbody>
             <tr>
               <th>Real: no aprobada</th>
-              <td class="hit"><span>Acierto</span><strong>{_count(report["tn"])}</strong></td>
-              <td class="error"><span>Error Tipo I</span><strong>{_count(report["fp"])}</strong></td>
+              <td class="tn"><span>Acierto</span><strong>{_count(report["tn"])}</strong></td>
+              <td class="fp"><span>Error Tipo I</span><strong>{_count(report["fp"])}</strong></td>
             </tr>
             <tr>
               <th>Real: aprobada</th>
-              <td class="error"><span>Error Tipo II</span><strong>{_count(report["fn"])}</strong></td>
-              <td class="hit"><span>Acierto</span><strong>{_count(report["tp"])}</strong></td>
+              <td class="fn"><span>Error Tipo II</span><strong>{_count(report["fn"])}</strong></td>
+              <td class="tp"><span>Acierto</span><strong>{_count(report["tp"])}</strong></td>
             </tr>
           </tbody>
         </table>
@@ -1890,11 +1896,15 @@ def render_result(values: dict, result: dict, flags: list[dict]) -> None:
 
 
 def page_form() -> None:
-    threshold = current_threshold()
     section_heading(
         "Sección 4",
         "Formulario de evaluación de crédito",
-        f"La clase usa el umbral de {_percent(threshold)} definido en Desempeño del modelo. Se piden solo los datos que la persona escribe.",
+        "Elige el umbral para ser seleccionado. Se piden solo los datos que la persona escribe. El analista Groq comenta el resultado en esta misma página.",
+    )
+    threshold = threshold_control()
+    st.caption(
+        f"Con el umbral en {_percent(threshold)}, la solicitud queda seleccionada si la probabilidad de aprobación llega a ese valor. "
+        "El mismo corte está en Desempeño del modelo."
     )
     form_column, result_column = st.columns([1.12, 0.88], gap="large")
     with form_column:
@@ -1952,7 +1962,7 @@ def page_form() -> None:
             else:
                 st.session_state.case = case_for_agent(values, result, flags)
                 st.session_state.commentary_error = (
-                    "La estimación está lista. En Analista Groq conecta la clave para comentar estos datos y esta predicción."
+                    "La estimación está lista. Conecta la clave de Groq, más abajo, para comentar estos datos y esta predicción."
                 )
     with result_column:
         application = st.session_state.get("application")
@@ -1965,10 +1975,8 @@ def page_form() -> None:
                     "El comentario del analista se hizo con otro umbral. "
                     "Pulsa Evaluar solicitud para actualizarlo."
                 )
-            if st.session_state.get("commentary_error"):
-                st.info(st.session_state.commentary_error)
-            elif st.session_state.get("messages"):
-                st.caption("El comentario quedó en Analista Groq.")
+            if st.session_state.get("commentary_error") or st.session_state.get("messages"):
+                st.caption("El comentario del analista está debajo del formulario.")
         else:
             st.markdown(
                 """
@@ -1981,14 +1989,15 @@ def page_form() -> None:
                 unsafe_allow_html=True,
             )
     snapshot_inputs()
-    next_section(SECTIONS[4], "Abrir el analista Groq")
+    render_analyst()
 
 
-def page_analyst() -> None:
-    section_heading(
-        "Sección 5",
-        "Analista Groq",
-        "La clave de la cuenta olga.karles@gmail.com se usa solo en esta sesión del navegador. No se guarda en GitHub.",
+def render_analyst() -> None:
+    st.divider()
+    st.markdown('<p class="section-label">Analista Groq</p>', unsafe_allow_html=True)
+    st.markdown(
+        "La clave se usa solo en esta sesión del navegador y no se guarda en GitHub. "
+        "Al evaluar, el comentario de esta solicitud aparece aquí."
     )
     with st.form("conexion"):
         api_key = st.text_input("Clave API", type="password", placeholder="gsk_…")
@@ -2049,7 +2058,7 @@ def page_analyst() -> None:
 
 
 def init_state() -> None:
-    if "nav" not in st.session_state:
+    if st.session_state.get("nav") not in SECTIONS:
         st.session_state.nav = SECTIONS[0]
     if "decision_threshold" not in st.session_state:
         st.session_state.decision_threshold = 0.5
@@ -2113,7 +2122,6 @@ def main() -> None:
         SECTIONS[1]: page_eda,
         SECTIONS[2]: page_model,
         SECTIONS[3]: page_form,
-        SECTIONS[4]: page_analyst,
     }
     pages[st.session_state.nav]()
 
