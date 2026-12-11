@@ -456,11 +456,13 @@ def arm_number_inputs() -> None:
     )
 
 
+FORM_COLUMNS = 5
+
+
 def render_fields(features: list[str]) -> None:
-    per_row = len(features) if len(features) <= 5 else 5
-    for start in range(0, len(features), per_row):
-        row = features[start : start + per_row]
-        columns = st.columns(len(row))
+    for start in range(0, len(features), FORM_COLUMNS):
+        row = features[start : start + FORM_COLUMNS]
+        columns = st.columns(FORM_COLUMNS)
         for column, feature in zip(columns, row):
             with column:
                 field(feature)
@@ -512,7 +514,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo.
+La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo. Debajo del último bloque de variables hay un infográfico: cómo se escribe, qué se calcula o se trae del archivo, los límites que acepta Evaluar y que la solicitud se guarda al pulsar Evaluar.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -642,6 +644,116 @@ def comment_on_result(values: dict, result: dict, flags: list[dict]) -> None:
         return
     st.session_state.commentary_error = ""
     st.session_state.messages.append({"role": "assistant", "content": text})
+
+
+def form_guide() -> str:
+    """Visual notes under the last block of inputs. Not a paragraph."""
+    return """
+    <div class="guide" role="group" aria-label="Cómo se llena y se guarda la solicitud">
+      <article class="guide-card">
+        <p class="guide-kicker">Se escribe</p>
+        <div class="mock">
+          <div class="mock-box"><b>0</b></div>
+          <div class="mock-box empty"><b></b><i></i></div>
+        </div>
+        <div class="chips"><span>Número: clic y se reemplaza</span><span>Categoría vacía</span></div>
+      </article>
+      <article class="guide-card">
+        <p class="guide-kicker">Se calcula</p>
+        <div class="guide-step">
+          <span>Anual</span><em>÷ 12</em><strong>Mensual</strong>
+        </div>
+        <div class="guide-step">
+          <span>Deudas</span><em>÷ mensual</em><strong>Razón</strong>
+        </div>
+        <p class="guide-kicker">Se trae</p>
+        <div class="guide-step">
+          <span>Parecidos</span><em>mediana</em><strong>Tasa · puntaje</strong>
+        </div>
+      </article>
+      <article class="guide-card">
+        <p class="guide-kicker">Evaluar acepta</p>
+        <ul class="limits">
+          <li><b>18–100</b><span>años</span></li>
+          <li><b>12–120</b><span>meses, de 12 en 12</span></li>
+          <li><b>≥ 1.000</b><span>dólares</span></li>
+          <li><b>≤ edad</b><span>antigüedad</span></li>
+        </ul>
+      </article>
+      <article class="guide-card">
+        <p class="guide-kicker">Se guarda</p>
+        <div class="save-flow">
+          <span>Datos</span><i></i><span class="save-btn">Evaluar</span><i></i><strong>Ficha</strong>
+        </div>
+        <div class="save-flow back">
+          <span>Otra sección</span><i></i><strong>Última ficha</strong>
+        </div>
+      </article>
+    </div>
+    """
+
+
+def _stat_width(value: float, peak: float) -> int:
+    if value <= 0 or peak <= 0:
+        return 0
+    return max(2, round(100 * float(value) / float(peak)))
+
+
+def html_descriptive() -> str:
+    """One bar chart per numeric input. Each chart uses that variable's own scale."""
+    cards = []
+    for item in EDA["numeric"]:
+        feature = item["feature"]
+        if feature not in set(CARD["numeric_inputs"]):
+            continue
+        title = html.escape(LABELS[feature])
+        if feature in YES_NO:
+            rows = EDA["binary"][feature]
+            peak = max(row["count"] for row in rows) or 1
+            bars = []
+            for row in rows:
+                kind = "s-yes" if row["label"] == "Sí" else "s-no"
+                width = _stat_width(row["count"], peak)
+                bars.append(
+                    '<div class="stat-row">'
+                    f'<span class="stat-name">{html.escape(row["label"])}</span>'
+                    f'<span class="stat-track"><span class="stat-fill {kind}" style="width:{width}%"></span></span>'
+                    f'<span class="stat-num">{html.escape(_count(row["count"]))}</span>'
+                    "</div>"
+                )
+            cards.append(
+                f'<article class="stat-card"><h3>{title}</h3><p class="stat-tag">Conteo</p>{"".join(bars)}</article>'
+            )
+            continue
+        stats = (
+            ("Mínimo", item["min"], "s-min"),
+            ("Mediana", item["p50"], "s-mid"),
+            ("Media", item["mean"], "s-mean"),
+            ("Máximo", item["max"], "s-max"),
+            ("Desviación", item["std"], "s-std"),
+        )
+        peak = max(float(value) for _, value, _ in stats) or 1
+        bars = []
+        for name, value, kind in stats:
+            shown = _tick(feature, value) if name == "Desviación" else display_value(feature, value)
+            width = _stat_width(float(value), peak)
+            bars.append(
+                '<div class="stat-row">'
+                f'<span class="stat-name">{name}</span>'
+                f'<span class="stat-track"><span class="stat-fill {kind}" style="width:{width}%"></span></span>'
+                f'<span class="stat-num">{html.escape(shown)}</span>'
+                "</div>"
+            )
+        cards.append(f'<article class="stat-card"><h3>{title}</h3>{"".join(bars)}</article>')
+    legend = (
+        '<div class="stat-legend">'
+        '<span class="s-min">Mínimo</span><span class="s-mid">Mediana</span>'
+        '<span class="s-mean">Media</span><span class="s-max">Máximo</span>'
+        '<span class="s-std">Desviación</span>'
+        "<em>Cada variable usa su propia escala. En sí/no, la barra es el conteo.</em>"
+        "</div>"
+    )
+    return f'<div class="stat-board">{legend}<div class="stat-grid">{"".join(cards)}</div></div>'
 
 
 def html_bars(rows: list[tuple[str, float, str]]) -> str:
@@ -854,6 +966,159 @@ def inject_css() -> None:
             color: #5c6b7a;
             margin: 0.9rem 0 0.25rem 0;
         }
+        .st-key-solicitud [data-testid="stWidgetLabel"] {
+            min-height: 4.4rem;
+            display: flex;
+            align-items: flex-end;
+            flex-wrap: nowrap;
+            gap: 0.2rem;
+        }
+        .st-key-solicitud [data-testid="stWidgetLabel"] > span {
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .guide {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.7rem;
+            margin: 0.9rem 0 0.3rem;
+        }
+        .guide-card {
+            background: #f7f9fb;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.75rem 0.8rem 0.85rem;
+        }
+        .guide-kicker {
+            margin: 0.45rem 0 0.35rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            color: #1f4e79;
+        }
+        .guide-card .guide-kicker:first-child { margin-top: 0; }
+        .mock { display: flex; gap: 0.45rem; }
+        .mock-box {
+            flex: 1;
+            min-height: 2.5rem;
+            border: 2px solid #1f4e79;
+            border-radius: 8px;
+            background: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .mock-box b { font-size: 1.15rem; color: #1a2332; }
+        .mock-box.empty { border-style: dashed; border-color: #8aa0b8; }
+        .mock-box i {
+            position: absolute;
+            right: 0.4rem;
+            width: 0;
+            height: 0;
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 6px solid #1f4e79;
+        }
+        .guide-step {
+            display: flex;
+            align-items: center;
+            gap: 0.3rem;
+            margin: 0.28rem 0;
+            flex-wrap: wrap;
+        }
+        .guide-step span, .guide-step strong {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 8px;
+            padding: 0.18rem 0.4rem;
+            font-size: 0.78rem;
+            color: #1a2332;
+        }
+        .guide-step strong { border-color: #1f4e79; color: #1f4e79; font-weight: 700; }
+        .guide-step em { font-style: normal; color: #5c6b7a; font-size: 0.75rem; font-weight: 700; }
+        .limits { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+        .limits li {
+            display: flex;
+            align-items: baseline;
+            gap: 0.45rem;
+            background: #ffffff;
+            border-left: 4px solid #1f4e79;
+            border-radius: 8px;
+            padding: 0.28rem 0.45rem;
+        }
+        .limits b { color: #1a2332; font-size: 0.95rem; }
+        .limits span { color: #5c6b7a; font-size: 0.78rem; }
+        .save-flow { display: flex; align-items: center; gap: 0.3rem; margin: 0.35rem 0; flex-wrap: wrap; }
+        .save-flow span, .save-flow strong {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 8px;
+            padding: 0.22rem 0.4rem;
+            font-size: 0.78rem;
+            color: #1a2332;
+        }
+        .save-flow .save-btn { background: #1f4e79; color: #ffffff; border-color: #1f4e79; font-weight: 700; }
+        .save-flow strong { color: #1f4e79; border-color: #1f4e79; }
+        .save-flow i {
+            width: 0.7rem;
+            height: 2px;
+            background: #1f4e79;
+            position: relative;
+            display: inline-block;
+        }
+        .save-flow i::after {
+            content: "";
+            position: absolute;
+            right: -1px;
+            top: -3px;
+            border: 4px solid transparent;
+            border-left-color: #1f4e79;
+        }
+        .save-flow.back i { background: #8d3b32; }
+        .save-flow.back i::after { border-left-color: #8d3b32; }
+        .stat-board { margin: 0.3rem 0 0.8rem; }
+        .stat-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.7rem; align-items: center; margin-bottom: 0.7rem; }
+        .stat-legend span, .stat-legend em { font-size: 0.78rem; color: #33404d; }
+        .stat-legend em { font-style: normal; color: #5c6b7a; }
+        .stat-legend span::before {
+            content: "";
+            display: inline-block;
+            width: 0.7rem;
+            height: 0.7rem;
+            border-radius: 2px;
+            margin-right: 0.28rem;
+            vertical-align: -0.08rem;
+        }
+        .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+        .stat-card {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.75rem 0.85rem 0.85rem;
+        }
+        .stat-card h3 { margin: 0 0 0.45rem; font-size: 1rem; color: #1a2332; }
+        .stat-tag {
+            margin: -0.2rem 0 0.4rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: #1f4e79;
+        }
+        .stat-row { display: grid; grid-template-columns: 5.4rem 1fr auto; gap: 0.4rem; align-items: center; margin: 0.22rem 0; }
+        .stat-name { color: #33404d; font-size: 0.78rem; }
+        .stat-num { color: #1a2332; font-size: 0.78rem; font-weight: 700; text-align: right; }
+        .stat-track { height: 0.72rem; background: #e6ebf0; border-radius: 99px; overflow: hidden; }
+        .stat-fill { display: block; height: 100%; border-radius: 99px; }
+        .stat-fill.s-min, .stat-legend .s-min::before { background: #94a3b8; }
+        .stat-fill.s-mid, .stat-legend .s-mid::before { background: #3d6d99; }
+        .stat-fill.s-mean, .stat-legend .s-mean::before { background: #1f4e79; }
+        .stat-fill.s-max, .stat-legend .s-max::before { background: #0f2744; }
+        .stat-fill.s-std, .stat-legend .s-std::before { background: #c2410c; }
+        .stat-fill.s-no { background: #94a3b8; }
+        .stat-fill.s-yes { background: #1f4e79; }
         .bars { display: flex; flex-direction: column; gap: 0.45rem; margin: 0.4rem 0 0.8rem 0; }
         .bar-row { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr auto; gap: 0.55rem; align-items: center; }
         .bar-name, .bar-num { color: #1a2332; font-size: 0.92rem; }
@@ -1166,8 +1431,11 @@ def inject_css() -> None:
             .section-head.large h2 { font-size: 1.7rem; }
             .story article { flex-basis: 82vw; }
             details.chapter summary { font-size: 1.25rem; }
-            .cards { grid-template-columns: 1fr; }
-            .bar-row { grid-template-columns: 1fr; gap: 0.15rem; }
+            .cards, .guide, .stat-grid { grid-template-columns: 1fr; }
+            .bar-row, .stat-row { grid-template-columns: 1fr; gap: 0.15rem; }
+            .st-key-solicitud [data-testid="stColumn"]:not(:has([data-testid="stNumberInput"], [data-testid="stSelectbox"])) {
+                display: none;
+            }
             .flow { grid-template-columns: 1fr; }
             .flow-link { height: 1.15rem; justify-content: center; }
             .flow-link span { width: 2px; height: 100%; }
@@ -1623,39 +1891,7 @@ def page_eda() -> None:
     render_distribution(selected)
 
     st.markdown('<p class="section-label">Estadísticos descriptivos</p>', unsafe_allow_html=True)
-    st.markdown(
-        "Media, desviación, mínimo, mediana y máximo de las numéricas que entran al modelo. "
-        "En quiebra e incumplimientos, la media es la proporción de sí. "
-        "Las categorías están en la tabla siguiente, no en esta."
-    )
-    rows = []
-    for item in EDA["numeric"]:
-        feature = item["feature"]
-        if feature not in set(CARD["numeric_inputs"]):
-            continue
-        if feature in YES_NO:
-            center = _percent(item["mean"])
-            minimum = display_value(feature, item["min"])
-            median = display_value(feature, item["p50"])
-            maximum = display_value(feature, item["max"])
-            spread = _percent(item["std"])
-        else:
-            center = display_value(feature, item["mean"])
-            minimum = display_value(feature, item["min"])
-            median = display_value(feature, item["p50"])
-            maximum = display_value(feature, item["max"])
-            spread = _tick(feature, item["std"])
-        rows.append(
-            {
-                "Variable": LABELS[feature],
-                "Media": center,
-                "Desviación": spread,
-                "Mínimo": minimum,
-                "Mediana": median,
-                "Máximo": maximum,
-            }
-        )
-    st.dataframe(rows, hide_index=True, use_container_width=True)
+    st.markdown(html_descriptive(), unsafe_allow_html=True)
 
     st.markdown('<p class="section-label">Categorías</p>', unsafe_allow_html=True)
     st.markdown(
@@ -1919,19 +2155,7 @@ def page_form() -> None:
         for title, features in FORM_GROUPS:
             st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
             render_fields(features)
-        st.caption(
-            "Los números empiezan en 0. Al hacer clic, el valor queda seleccionado y se puede escribir otro sin borrarlo antes. "
-            "Las categorías empiezan en blanco."
-        )
-        st.caption(
-            "El ingreso mensual y la deuda actual sobre ingreso se calculan. "
-            "La tasa y el puntaje se traen de créditos parecidos. Esos cuatro no se escriben y aparecen en el resultado."
-        )
-        st.caption(
-            "Evaluar acepta un rango realista: edad de 18 a 100 años, plazo de 12 a 120 meses en múltiplos de 12 "
-            "y monto de al menos 1.000 dólares. La antigüedad no puede superar la edad."
-        )
-        st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
+        st.markdown(form_guide(), unsafe_allow_html=True)
         submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
     arm_number_inputs()
     if submitted:

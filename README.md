@@ -19,9 +19,9 @@ GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el 
 La interfaz tiene cuatro secciones, en el menú lateral y en la lista superior:
 
 - Descripción del problema: capítulos desplegables sobre las variables que la persona escribe, las que se calculan y las que se traen de créditos parecidos. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
-- Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable a la vez, descriptivos de las numéricas, tasas de aprobación por categoría y la correlación. La curva ROC no está en esta sección.
+- Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable a la vez, los descriptivos de las numéricas en gráficos de barras, tasas de aprobación por categoría y la correlación. La curva ROC no está en esta sección.
 - Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud y la matriz de confusión. El umbral mueve el Error Tipo I y el Tipo II. Es el mismo umbral del formulario.
-- Formulario de evaluación de crédito: arriba se elige el umbral para ser seleccionado. Cada sección muestra sus variables en horizontal. Los números empiezan en 0 y, al hacer clic, se pueden reemplazar sin borrarlos. Las categorías empiezan en blanco. El ingreso mensual y la deuda sobre ingreso se calculan. La tasa y el puntaje salen de créditos parecidos. El resultado del modelo queda debajo del formulario, una sola vez. Más abajo, el analista Groq recibe los datos y la predicción. La clave queda solo en la sesión.
+- Formulario de evaluación de crédito: arriba se elige el umbral para ser seleccionado. Los campos de todas las secciones comparten la misma rejilla. Debajo del último bloque, un infográfico muestra cómo se escribe, qué se calcula, los límites y cómo se guarda. Los números empiezan en 0 y las categorías en blanco. El resultado del modelo queda debajo del formulario, una sola vez. Más abajo, el analista Groq recibe los datos y la predicción. La clave queda solo en la sesión.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
 
