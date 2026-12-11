@@ -1488,11 +1488,12 @@ def page_eda() -> None:
     )
     features = list(EDA["correlation"]["features"])
     selected = st.selectbox(
-        "Variable",
+        "Elige la variable",
         features,
         index=features.index("MonthlyIncome"),
         format_func=feature_label,
         key="eda_distribution",
+        help="Se muestra solo la distribución de la variable elegida.",
     )
     render_distribution(selected)
 

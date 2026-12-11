@@ -27,18 +27,20 @@
     </div>
     <script type="module">
       import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
+      const assetVersion = "20261211-distribucion";
+      const asset = (path) => `./${path}?v=${assetVersion}`;
       mount(
         {
           entrypoint: "app.py",
           requirements: [],
           files: {
-            "app.py": { url: "./app.py" },
-            "model_runtime.py": { url: "./model_runtime.py" },
-            "groq_client.py": { url: "./groq_client.py" },
-            "model_card.json": { url: "./model_card.json" },
-            "test_scores.json": { url: "./test_scores.json" },
-            "eda_summary.json": { url: "./eda_summary.json" },
-            ".streamlit/config.toml": { url: "./.streamlit/config.toml" },
+            "app.py": { url: asset("app.py") },
+            "model_runtime.py": { url: asset("model_runtime.py") },
+            "groq_client.py": { url: asset("groq_client.py") },
+            "model_card.json": { url: asset("model_card.json") },
+            "test_scores.json": { url: asset("test_scores.json") },
+            "eda_summary.json": { url: asset("eda_summary.json") },
+            ".streamlit/config.toml": { url: asset(".streamlit/config.toml") },
           },
           streamlitConfig: {
             "client.toolbarMode": "viewer",
