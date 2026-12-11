@@ -21,7 +21,7 @@ La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
 - Descripción del problema: capítulos desplegables sobre las trece variables del diagrama. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
 - Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable del diagrama a la vez, descriptivos de las doce predictoras y la correlación. La curva ROC no está en esta sección.
 - Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de esas variables.
-- Formulario de evaluación de crédito: pide las doce predictoras del diagrama. La decimotercera es la respuesta. La clase usa el umbral de la sección de desempeño.
+- Formulario de evaluación de crédito: pide las doce predictoras del diagrama, empieza en cero y muestra la unidad en cada título. Evaluar rechaza valores fuera de un rango realista. La decimotercera variable es la respuesta. La clase usa el umbral de la sección de desempeño.
 - Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.

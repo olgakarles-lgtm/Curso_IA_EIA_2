@@ -152,6 +152,7 @@ GROUPS = (
 )
 
 PROFILES = (
+    ("cero", "En cero"),
     ("medio", "Valores medios"),
     ("aprobada", "Suele aprobarse"),
     ("rechazada", "Suele rechazarse"),
@@ -185,6 +186,36 @@ MONEY_FEATURES = {
     "MonthlyLoanPayment",
 }
 DURATIONS = list(range(12, 121, 12))
+FIELD_UNIT = {
+    "AnnualIncome": "dólares",
+    "MonthlyIncome": "dólares",
+    "MonthlyDebtPayments": "dólares",
+    "NetWorth": "dólares",
+    "LoanAmount": "dólares",
+    "DebtToIncomeRatio": "por ciento",
+    "TotalDebtToIncomeRatio": "por ciento",
+    "InterestRate": "por ciento",
+    "Age": "años",
+    "Experience": "años",
+    "CreditScore": "puntos",
+    "LoanDuration": "meses",
+}
+# min is the value the box can show, so every field can open at 0.
+# floor is the lowest value Evaluar accepts. max blocks the absurd highs.
+FORM_LIMITS = {
+    "AnnualIncome": {"min": 0.0, "max": 1_000_000.0, "floor": 0.0, "step": 1000.0},
+    "MonthlyIncome": {"min": 0.0, "max": 100_000.0, "floor": 0.0, "step": 100.0},
+    "MonthlyDebtPayments": {"min": 0.0, "max": 20_000.0, "floor": 0.0, "step": 10.0},
+    "NetWorth": {"min": 0.0, "max": 5_000_000.0, "floor": 0.0, "step": 1000.0},
+    "LoanAmount": {"min": 0.0, "max": 500_000.0, "floor": 1000.0, "step": 500.0},
+    "DebtToIncomeRatio": {"min": 0.0, "max": 100.0, "floor": 0.0, "step": 0.1},
+    "TotalDebtToIncomeRatio": {"min": 0.0, "max": 500.0, "floor": 0.0, "step": 0.1},
+    "InterestRate": {"min": 0.0, "max": 50.0, "floor": 0.0, "step": 0.01},
+    "Age": {"min": 0, "max": 100, "floor": 18, "step": 1},
+    "Experience": {"min": 0, "max": 80, "floor": 0, "step": 1},
+    "CreditScore": {"min": 0, "max": 850, "floor": 300, "step": 1},
+    "LoanDuration": {"min": 0, "max": 120, "floor": 12, "step": 12},
+}
 FORM_GROUPS = tuple((title, features) for title, _text, features in GROUPS)
 _grouped = [feature for _, _, features in GROUPS for feature in features]
 _form_fields = [feature for _, features in FORM_GROUPS for feature in features]
@@ -241,6 +272,8 @@ if not set(CARD["features"]) <= set(MINI_KIND) or not set(MINI_KIND[feature] for
     raise RuntimeError("Cada variable de la descripción necesita una marca visual.")
 if set(_form_fields) != set(CARD["features"]):
     raise RuntimeError("El formulario no pide exactamente las variables del modelo.")
+if set(FORM_LIMITS) != set(CARD["features"]) or set(FIELD_UNIT) != set(CARD["features"]):
+    raise RuntimeError("Cada variable del formulario necesita unidad y límites.")
 _diagram = list(EDA["correlation"]["features"])
 if _diagram[-1] != "LoanApproved" or set(_diagram[:-1]) != set(CARD["features"]):
     raise RuntimeError("El diagrama no coincide con las variables del modelo.")
@@ -324,18 +357,31 @@ def _widget_default(feature: str, raw) -> object:
     return round(float(raw), 2)
 
 
+def _as_widget_number(feature: str, widget_value: float) -> int | float:
+    if isinstance(FORM_LIMITS[feature]["step"], float):
+        return float(widget_value)
+    return int(round(float(widget_value)))
+
+
 def apply_profile(name: str) -> None:
-    profile = CARD["profiles"][name]
     for feature in CARD["features"]:
-        st.session_state[widget_key(feature)] = _widget_default(feature, profile[feature])
+        if name == "cero":
+            raw = 0
+        else:
+            raw = _widget_default(feature, CARD["profiles"][name][feature])
+        st.session_state[widget_key(feature)] = _as_widget_number(feature, float(raw))
     st.session_state["profile_name"] = name
 
 
 def read_widget(feature: str):
     key = widget_key(feature)
     if key not in st.session_state:
-        profile = CARD["profiles"][st.session_state.get("profile_name", "medio")]
-        st.session_state[key] = _widget_default(feature, profile[feature])
+        name = st.session_state.get("profile_name", "cero")
+        if name == "cero":
+            raw = 0
+        else:
+            raw = _widget_default(feature, CARD["profiles"][name][feature])
+        st.session_state[key] = _as_widget_number(feature, float(raw))
     raw = st.session_state[key]
     spec = CARD["feature_spec"][feature]
     if spec["type"] == "categorical":
@@ -351,35 +397,60 @@ def build_application() -> dict:
     return {feature: read_widget(feature) for feature in CARD["features"]}
 
 
-def _bound_text(feature: str) -> str:
-    spec = CARD["feature_spec"][feature]
-    if spec["type"] == "categorical":
-        return ", ".join(VALUE_LABELS.get(item, item) for item in spec["classes"])
-    return f"{display_value(feature, spec['min'])} a {display_value(feature, spec['max'])}"
+def field_label(feature: str) -> str:
+    return f"{LABELS[feature]} ({FIELD_UNIT[feature]})"
+
+
+def _limit_text(feature: str, widget_value: float) -> str:
+    if feature in PERCENT_FEATURES or feature == "TotalDebtToIncomeRatio":
+        number = f"{float(widget_value):.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        return f"{number} %"
+    if feature in MONEY_FEATURES:
+        return _money(float(widget_value))
+    return f"{int(widget_value)} {FIELD_UNIT[feature]}"
+
+
+def collect_form_errors() -> list[str]:
+    errors = []
+    for feature in CARD["features"]:
+        rule = FORM_LIMITS[feature]
+        value = float(st.session_state.get(widget_key(feature), 0))
+        if feature == "LoanDuration" and value % 12 != 0:
+            errors.append("Plazo (meses): elige un múltiplo de 12, entre 12 y 120.")
+            continue
+        if value < float(rule["floor"]) or value > float(rule["max"]):
+            errors.append(
+                f"{field_label(feature)}: entre {_limit_text(feature, rule['floor'])} "
+                f"y {_limit_text(feature, rule['max'])}."
+            )
+    age = float(st.session_state.get(widget_key("Age"), 0))
+    experience = float(st.session_state.get(widget_key("Experience"), 0))
+    age_rule = FORM_LIMITS["Age"]
+    experience_rule = FORM_LIMITS["Experience"]
+    age_ok = float(age_rule["floor"]) <= age <= float(age_rule["max"])
+    experience_ok = float(experience_rule["floor"]) <= experience <= float(experience_rule["max"])
+    if age_ok and experience_ok and experience > age:
+        errors.append("Los años de experiencia no pueden superar la edad.")
+    return errors
 
 
 def field(feature: str) -> None:
-    label = LABELS[feature]
-    spec = CARD["feature_spec"][feature]
+    rule = FORM_LIMITS[feature]
     key = widget_key(feature)
-    help_text = f"En el archivo, {LABELS[feature].lower()} va de {_bound_text(feature)}."
-    if spec["type"] == "categorical":
-        st.selectbox(
-            label,
-            spec["classes"],
-            format_func=lambda value: VALUE_LABELS.get(value, value),
-            key=key,
-            help=help_text,
-        )
-        return
     if feature == "LoanDuration":
-        st.selectbox(label, DURATIONS, format_func=lambda months: f"{months} meses", key=key, help=help_text)
-        return
-    if feature in ("BankruptcyHistory", "PreviousLoanDefaults"):
-        st.selectbox(label, [0, 1], format_func=lambda value: "Sí" if value == 1 else "No", key=key, help=help_text)
-        return
-    step = 1 if feature in INTEGER_FEATURES else 0.01
-    st.number_input(label, step=step, key=key, help=help_text)
+        help_text = "Entre 12 y 120 meses, de 12 en 12."
+    else:
+        help_text = (
+            f"Entre {_limit_text(feature, rule['floor'])} y {_limit_text(feature, rule['max'])}."
+        )
+    st.number_input(
+        field_label(feature),
+        min_value=rule["min"],
+        max_value=rule["max"],
+        step=rule["step"],
+        key=key,
+        help=help_text,
+    )
 
 
 def render_fields(features: list[str]) -> None:
@@ -1736,7 +1807,7 @@ def page_form() -> None:
             [label for _, label in PROFILES],
             horizontal=True,
             key="profile_label",
-            help="Rellena el formulario con el perfil medio, uno que en el archivo suele aprobarse, o uno que suele rechazarse.",
+            help="En cero deja todos los campos en 0. Los otros perfiles rellenan con casos del archivo.",
         )
         if PROFILE_BY_LABEL[profile_label] != st.session_state.get("profile_name"):
             apply_profile(PROFILE_BY_LABEL[profile_label])
@@ -1751,8 +1822,17 @@ def page_form() -> None:
                 "La respuesta, aprobada o no aprobada, la calcula el modelo. "
                 "El resto de columnas del archivo no se pide."
             )
+            st.caption(
+                "Todos los campos empiezan en 0. El título indica la unidad. "
+                "Evaluar solo acepta un rango realista: por ejemplo, edad de 18 a 100 años y puntaje de 300 a 850 puntos."
+            )
             st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
             submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
+        if submitted:
+            errors = collect_form_errors()
+            if errors:
+                st.error("Revisa estos datos antes de evaluar. " + " ".join(errors))
+                submitted = False
         if submitted:
             values = build_application()
             result = predict(CARD, values, threshold=threshold)
@@ -1870,8 +1950,8 @@ def init_state() -> None:
     if "messages" not in st.session_state:
         st.session_state.messages = []
     if "profile_name" not in st.session_state:
-        apply_profile("medio")
-        st.session_state.profile_label = "Valores medios"
+        apply_profile("cero")
+        st.session_state.profile_label = "En cero"
         snapshot_inputs()
 
 
