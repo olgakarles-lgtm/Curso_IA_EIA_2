@@ -897,13 +897,14 @@ def html_roc(roc: dict, auc: float) -> str:
         )
         tick = f"{step:.2f}".replace(".", ",")
         labels.append(
-            f'<text x="{x_pos:.1f}" y="{top + plot_h + 16}" text-anchor="middle" font-size="11" fill="#4e5c6b">{tick}</text>'
-            f'<text x="{left - 8}" y="{y_pos + 4:.1f}" text-anchor="end" font-size="11" fill="#4e5c6b">{tick}</text>'
+            f'<text x="{x_pos:.1f}" y="{top + plot_h + 16}" text-anchor="middle" font-size="11" fill="#1a2332">{tick}</text>'
+            f'<text x="{left - 8}" y="{y_pos + 4:.1f}" text-anchor="end" font-size="11" fill="#1a2332">{tick}</text>'
         )
     auc_label = f"{auc:.3f}".replace(".", ",")
     return f"""
     <div class="roc-wrap" role="img" aria-label="Curva ROC del modelo con las variables independientes. Área bajo la curva {auc_label}.">
       <svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">
+        <rect width="{width}" height="{height}" fill="#ffffff"/>
         {''.join(grid)}
         <line x1="{start_x:.1f}" y1="{start_y:.1f}" x2="{end_x:.1f}" y2="{end_y:.1f}" stroke="#8b98a8" stroke-dasharray="5 4" stroke-width="1.5"/>
         <polygon points="{area}" fill="#1f4e79" fill-opacity="0.12"/>
@@ -911,8 +912,9 @@ def html_roc(roc: dict, auc: float) -> str:
         {''.join(labels)}
         <text x="{left + plot_w / 2:.1f}" y="{height - 6}" text-anchor="middle" font-size="12" fill="#1a2332">Falsos positivos</text>
         <text x="14" y="{top + plot_h / 2:.1f}" text-anchor="middle" font-size="12" fill="#1a2332" transform="rotate(-90 14 {top + plot_h / 2:.1f})">Verdaderos positivos</text>
-        <text x="{left + 8}" y="{top + 18}" font-size="13" font-weight="700" fill="#1f4e79">AUC {auc_label}</text>
+        <text class="auc-label" x="{left + 8}" y="{top + 18}" font-size="13" font-weight="700" fill="#1f4e79">AUC {auc_label}</text>
       </svg>
+      <div class="roc-legend"><span class="roc-model">Modelo</span><span class="roc-chance">Azar</span></div>
     </div>
     """
 
@@ -1289,13 +1291,89 @@ def inject_css() -> None:
         .heat th { background: #f7f9fb; color: #1a2332; font-weight: 600; }
         .matrix { width: 100%; border-collapse: separate; border-spacing: 3px; margin: 0.4rem 0 0.8rem 0; }
         .matrix th, .matrix td { border: 0; padding: 0.85rem 0.75rem; text-align: center; }
-        .matrix th { background: #1a2332; color: #ffffff; font-weight: 700; }
+        .matrix th { background: #f7f9fb; color: #1a2332; font-weight: 700; }
         .matrix td strong { display: block; font-size: 1.55rem; color: #ffffff; line-height: 1.15; }
         .matrix td span { color: #ffffff; font-size: 0.82rem; font-weight: 700; letter-spacing: 0.03em; }
         .matrix td.tn { background: #047857; }
         .matrix td.fp { background: #b91c1c; }
         .matrix td.fn { background: #c2410c; }
         .matrix td.tp { background: #1e3a8a; }
+        .roc-wrap svg text { fill: #1a2332; }
+        .roc-wrap svg text.auc-label { fill: #1f4e79; }
+        .roc-legend { display: flex; gap: 1rem; margin-top: 0.15rem; color: #1a2332; font-size: 0.82rem; font-weight: 700; }
+        .roc-legend span::before { content: ""; display: inline-block; width: 1.35rem; margin-right: 0.35rem; vertical-align: 0.28rem; border-top: 3px solid #1f4e79; }
+        .roc-legend .roc-chance::before { border-top: 2px dashed #8b98a8; }
+        .perf { display: flex; flex-direction: column; gap: 0.75rem; margin: 0.15rem 0 0.35rem; }
+        .perf-kicker { margin: 0 0 0.35rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #1f4e79; }
+        .score-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.65rem; }
+        .gauge-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; }
+        .error-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem; }
+        .score-card, .err-card, .gauge-card, .balance-board {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.75rem 0.85rem 0.8rem;
+        }
+        .score-card > span, .gauge-card > span {
+            display: block;
+            color: #5c6b7a;
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+        }
+        .score-card strong, .err-card strong, .gauge-card strong {
+            display: block;
+            margin: 0.15rem 0 0.45rem;
+            color: #1a2332;
+            font-size: 1.45rem;
+            line-height: 1.1;
+        }
+        .score-card em, .err-card em, .gauge-card em {
+            display: block;
+            margin-top: 0.35rem;
+            color: #5c6b7a;
+            font-size: 0.78rem;
+            font-style: normal;
+            line-height: 1.3;
+        }
+        .score-track, .err-track { height: 0.5rem; background: #e6ebf0; border-radius: 99px; overflow: hidden; }
+        .score-track i, .err-track i { display: block; height: 100%; border-radius: 99px; background: #1f4e79; }
+        .err-card.tipo-i .err-track i { background: #b91c1c; }
+        .err-card.tipo-ii .err-track i { background: #c2410c; }
+        .gauge-card.prec .score-track i { background: #1e3a8a; }
+        .gauge-card.recall .score-track i { background: #1f4e79; }
+        .gauge-card.spec .score-track i { background: #047857; }
+        .balance-row { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.6rem; align-items: center; margin: 0.4rem 0; }
+        .balance-name { color: #1a2332; font-size: 0.88rem; font-weight: 700; }
+        .balance-track { display: flex; gap: 3px; height: 2.5rem; }
+        .balance-track div {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 0;
+            overflow: hidden;
+            border-radius: 8px;
+            color: #ffffff;
+            font-size: 0.88rem;
+        }
+        .balance-track b { font-weight: 700; }
+        .balance-track .seg-no, .balance-counts .seg-no::before { background: #b91c1c; }
+        .balance-track .seg-yes, .balance-counts .seg-yes::before { background: #047857; }
+        .balance-track .seg-hit, .balance-counts .seg-hit::before { background: #047857; }
+        .balance-track .seg-miss, .balance-counts .seg-miss::before { background: #b91c1c; }
+        .balance-counts { display: flex; justify-content: space-between; gap: 0.6rem; margin-top: 0.28rem; color: #1a2332; font-size: 0.8rem; font-weight: 700; }
+        .balance-counts span::before {
+            content: "";
+            display: inline-block;
+            width: 0.7rem;
+            height: 0.7rem;
+            border-radius: 2px;
+            margin-right: 0.28rem;
+            vertical-align: -0.05rem;
+        }
+        .perf-shift { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+        .perf-shift span { background: #eef3f8; color: #1a2332; border-radius: 99px; padding: 0.28rem 0.65rem; font-size: 0.82rem; font-weight: 700; }
         .flow {
             display: grid;
             grid-template-columns: 1fr 1.3rem 1fr 1.3rem 1fr 1.3rem 1fr;
@@ -1589,7 +1667,8 @@ def inject_css() -> None:
             .section-head.large h2 { font-size: 1.7rem; }
             .story article { flex-basis: 82vw; }
             details.chapter summary { font-size: 1.25rem; }
-            .cards, .guide, .stat-grid, .outcome-tiles { grid-template-columns: 1fr; }
+            .cards, .guide, .stat-grid, .outcome-tiles, .score-grid, .gauge-grid, .error-grid { grid-template-columns: 1fr; }
+            .balance-row { grid-template-columns: 1fr; }
             .bar-row, .stat-row, .diverge-row { grid-template-columns: 1fr; gap: 0.15rem; }
             .st-key-solicitud [data-testid="stColumn"]:not(:has([data-testid="stNumberInput"], [data-testid="stSelectbox"])) {
                 display: none;
@@ -2127,6 +2206,160 @@ def threshold_control() -> float:
     return float(threshold)
 
 
+def _meter(value: float) -> int:
+    if value <= 0:
+        return 0
+    return max(2, min(100, round(float(value) * 100)))
+
+
+def _segment(css: str, count: int, total: int) -> str:
+    if count <= 0 or total <= 0:
+        return ""
+    inner = f"<b>{html.escape(_count(count))}</b>" if count / total >= 0.16 else ""
+    return f'<div class="{css}" style="flex:{int(count)} 1 0">{inner}</div>'
+
+
+def _split_row(
+    name: str,
+    left_count: int,
+    right_count: int,
+    left_css: str,
+    right_css: str,
+    left_label: str,
+    right_label: str,
+    aria: str,
+) -> str:
+    total = left_count + right_count
+    track = (
+        f'<div class="balance-track" role="img" aria-label="{html.escape(aria)}">'
+        f"{_segment(left_css, left_count, total)}{_segment(right_css, right_count, total)}"
+        "</div>"
+        '<div class="balance-counts">'
+        f'<span class="{left_css}">{html.escape(left_label)} {html.escape(_count(left_count))}</span>'
+        f'<span class="{right_css}">{html.escape(right_label)} {html.escape(_count(right_count))}</span>'
+        "</div>"
+    )
+    return (
+        '<div class="balance-row">'
+        f'<span class="balance-name">{html.escape(name)}</span>'
+        f"<div>{track}</div>"
+        "</div>"
+    )
+
+
+def _score_card(label: str, value: float, note: str, *, as_percent: bool = False) -> str:
+    shown = _percent(value) if as_percent else f"{float(value):.3f}".replace(".", ",")
+    return (
+        '<article class="score-card">'
+        f"<span>{html.escape(label)}</span>"
+        f"<strong>{html.escape(shown)}</strong>"
+        f'<div class="score-track"><i style="width:{_meter(value)}%"></i></div>'
+        f"<em>{html.escape(note)}</em>"
+        "</article>"
+    )
+
+
+def _error_card(css: str, title: str, count: int, rate: float, note: str) -> str:
+    return (
+        f'<article class="err-card {css}">'
+        f'<span class="perf-kicker">{html.escape(title)}</span>'
+        f"<strong>{html.escape(_count(count))}</strong>"
+        f'<div class="err-track"><i style="width:{_meter(rate)}%"></i></div>'
+        f"<em>{html.escape(_percent(rate))} · {html.escape(note)}</em>"
+        "</article>"
+    )
+
+
+def _gauge_card(css: str, label: str, value: float, note: str) -> str:
+    return (
+        f'<article class="gauge-card {css}">'
+        f"<span>{html.escape(label)}</span>"
+        f"<strong>{html.escape(_percent(value))}</strong>"
+        f'<div class="score-track"><i style="width:{_meter(value)}%"></i></div>'
+        f"<em>{html.escape(note)}</em>"
+        "</article>"
+    )
+
+
+def html_performance(report: dict, roc_auc: float, threshold: float) -> str:
+    """Infographic for the test-set scores at the current threshold."""
+    denied = int(report["actual_negative"])
+    approved = int(report["actual_positive"])
+    predicted_no = int(report["tn"]) + int(report["fn"])
+    predicted_yes = int(report["tp"]) + int(report["fp"])
+    hits = int(report["hits"])
+    errors = int(report["errors"])
+    scores = "".join(
+        (
+            _score_card("ROC-AUC", roc_auc, "No cambia con el umbral"),
+            _score_card("Exactitud", report["accuracy"], "Aciertos sobre el total", as_percent=True),
+            _score_card("F1 ponderado", report["f1_weighted"], "Equilibra las dos clases"),
+            _score_card("F1 de aprobadas", report["f1_approved"], "Precisión y reconocimiento"),
+        )
+    )
+    real_row = _split_row(
+        "Clase real",
+        denied,
+        approved,
+        "seg-no",
+        "seg-yes",
+        "No aprobada",
+        "Aprobada",
+        f"Clase real: {_count(denied)} no aprobadas y {_count(approved)} aprobadas.",
+    )
+    predicted_row = _split_row(
+        "Clase predicha",
+        predicted_no,
+        predicted_yes,
+        "seg-no",
+        "seg-yes",
+        "No aprobada",
+        "Aprobada",
+        f"Clase predicha: {_count(predicted_no)} no aprobadas y {_count(predicted_yes)} aprobadas.",
+    )
+    hit_row = _split_row(
+        "Resultado",
+        hits,
+        errors,
+        "seg-hit",
+        "seg-miss",
+        "Acierto",
+        "Error",
+        f"{_count(hits)} aciertos y {_count(errors)} errores.",
+    )
+    shift = ""
+    if abs(threshold - 0.5) >= 0.005:
+        shift = (
+            '<div class="perf-shift">'
+            f'<span>{html.escape(_movement(report["fp"], BASE_REPORT["fp"], "Tipo I"))}</span>'
+            f'<span>{html.escape(_movement(report["fn"], BASE_REPORT["fn"], "Tipo II"))}</span>'
+            "</div>"
+        )
+    return (
+        '<div class="perf">'
+        f'<div class="score-grid">{scores}</div>'
+        '<section class="balance-board">'
+        f'<p class="perf-kicker">Solicitudes de la prueba · umbral {html.escape(_percent(threshold))}</p>'
+        f"{real_row}{predicted_row}"
+        "</section>"
+        '<div class="error-grid">'
+        + _error_card("tipo-i", "Error Tipo I", int(report["fp"]), report["type_i_rate"], "de las no aprobadas reales")
+        + _error_card("tipo-ii", "Error Tipo II", int(report["fn"]), report["type_ii_rate"], "de las aprobadas reales")
+        + "</div>"
+        '<section class="balance-board">'
+        '<p class="perf-kicker">Aciertos y errores</p>'
+        f"{hit_row}"
+        "</section>"
+        '<div class="gauge-grid">'
+        + _gauge_card("prec", "Precisión", report["precision_approved"], "De las que aprueba, las que sí lo estaban")
+        + _gauge_card("recall", "Reconocimiento", report["recall_approved"], "De las aprobadas reales, las que reconoce")
+        + _gauge_card("spec", "Especificidad", report["specificity"], "De las no aprobadas, las que rechaza")
+        + "</div>"
+        f"{shift}"
+        "</div>"
+    )
+
+
 def page_model() -> None:
     section_heading(
         "Sección 3",
@@ -2134,69 +2367,11 @@ def page_model() -> None:
         "Las cifras son de las 6.000 solicitudes de prueba del modelo con las variables independientes. El umbral de aquí es el mismo que el de arriba del formulario.",
     )
     roc_auc = CARD["metrics"]["roc_auc"]
-    auc_col, note_col = st.columns([0.4, 0.6])
-    auc_col.metric("ROC-AUC", f"{roc_auc:.3f}")
-    note_col.caption(
-        "El ROC-AUC no depende del umbral: mide si las probabilidades quedan bien ordenadas. "
-        f"En el umbral 0,5 de la ficha, la exactitud es {_percent(BASE_REPORT['accuracy'])} "
-        f"y el F1 ponderado es {BASE_REPORT['f1_weighted']:.3f}."
-    )
     st.markdown('<h3 class="dist-title">Curva ROC</h3>', unsafe_allow_html=True)
-    st.markdown(
-        "Esta es la curva del modelo en las 6.000 solicitudes de prueba. "
-        "La línea punteada es el azar. El umbral elige un punto sobre esta misma curva."
-    )
     st.markdown(html_roc(CARD["roc"], roc_auc), unsafe_allow_html=True)
     threshold = threshold_control()
     report = evaluate_threshold(TEST_LABELS, TEST_PROBABILITIES, threshold)
-    st.caption(
-        f"Con el umbral en {_percent(threshold)} la clase es aprobada si la probabilidad llega a ese valor. "
-        "Subirlo aprueba menos casos."
-    )
-    accuracy_col, f1_col, f1_pos_col = st.columns(3)
-    accuracy_col.metric("Exactitud", _percent(report["accuracy"]))
-    f1_col.metric("F1 ponderado", f"{report['f1_weighted']:.3f}")
-    f1_pos_col.metric("F1 de aprobadas", f"{report['f1_approved']:.3f}")
-
-    type_i, type_ii = st.columns(2)
-    with type_i:
-        st.markdown("**Error Tipo I · falso positivo**")
-        st.markdown(
-            "El modelo aprueba una solicitud que en la prueba no fue aprobada. "
-            "Es dar por buena una solicitud que el archivo rechazó."
-        )
-        count_col, rate_col = st.columns(2)
-        count_col.metric("Casos", _count(report["fp"]))
-        rate_col.metric("Tasa", _percent(report["type_i_rate"]))
-        st.caption(f"Entre las {_count(report['actual_negative'])} solicitudes realmente no aprobadas.")
-    with type_ii:
-        st.markdown("**Error Tipo II · falso negativo**")
-        st.markdown(
-            "El modelo rechaza una solicitud que en la prueba sí fue aprobada. "
-            "Es dejar fuera una solicitud que el archivo aceptó."
-        )
-        count_col, rate_col = st.columns(2)
-        count_col.metric("Casos", _count(report["fn"]))
-        rate_col.metric("Tasa", _percent(report["type_ii_rate"]))
-        st.caption(f"Entre las {_count(report['actual_positive'])} solicitudes realmente aprobadas.")
-
-    hits_col, errors_col, error_rate_col = st.columns(3)
-    hits_col.metric("Aciertos", _count(report["hits"]))
-    errors_col.metric("Errores", _count(report["errors"]))
-    error_rate_col.metric("Tasa de error", _percent(report["error_rate"]))
-    st.caption(
-        f"Aciertos = {_count(report['tn'])} verdaderos negativos + {_count(report['tp'])} verdaderos positivos. "
-        f"Errores = {_count(report['fp'])} de Tipo I + {_count(report['fn'])} de Tipo II, "
-        f"sobre {_count(report['n'])} solicitudes."
-    )
-    if abs(threshold - 0.5) >= 0.005:
-        st.caption(
-            "Frente al umbral 0,5: "
-            + _movement(report["fp"], BASE_REPORT["fp"], "el Error Tipo I")
-            + " y "
-            + _movement(report["fn"], BASE_REPORT["fn"], "el Error Tipo II")
-            + "."
-        )
+    st.markdown(html_performance(report, roc_auc, threshold), unsafe_allow_html=True)
     st.markdown('<p class="section-label">Matriz de confusión</p>', unsafe_allow_html=True)
     st.markdown(
         f"""
@@ -2219,11 +2394,6 @@ def page_model() -> None:
         </table>
         """,
         unsafe_allow_html=True,
-    )
-    st.markdown(
-        f"De las que el modelo aprueba, {_percent(report['precision_approved'])} sí lo estaban. "
-        f"De las que sí se aprobaron, reconoce {_percent(report['recall_approved'])}. "
-        f"Entre las no aprobadas acierta el {_percent(report['specificity'])}."
     )
     with st.expander("Cómo se obtuvo este modelo"):
         st.markdown(CARD["selection_rule"])
