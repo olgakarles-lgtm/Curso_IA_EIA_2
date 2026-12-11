@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -17,25 +18,12 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "Loan.csv"
-CARD = ROOT / "docs" / "model_card.json"
 OUT = ROOT / "docs" / "eda_summary.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from selected_features import DIAGRAM, PREDICTORS, TARGET  # noqa: E402
 
 HISTOGRAM_BINS = 12
 SAMPLE_PER_CLASS = 6
-FOCUS = [
-    "AnnualIncome",
-    "CreditScore",
-    "LoanAmount",
-    "InterestRate",
-    "MonthlyIncome",
-    "DebtToIncomeRatio",
-    "TotalDebtToIncomeRatio",
-    "NetWorth",
-    "Age",
-    "LoanDuration",
-    "Experience",
-    "MonthlyDebtPayments",
-]
 
 
 def load_frame() -> pd.DataFrame:
@@ -80,18 +68,9 @@ def category_rows(frame: pd.DataFrame, column: str) -> list[dict]:
 
 def main() -> None:
     frame = load_frame()
-    card = json.loads(CARD.read_text(encoding="utf-8"))
-    categorical = [
-        feature
-        for feature, spec in card["feature_spec"].items()
-        if spec["type"] == "categorical" and feature in frame.columns
-    ]
-    numeric = [
-        feature
-        for feature, spec in card["feature_spec"].items()
-        if spec["type"] == "numeric" and feature in frame.columns
-    ]
-    target = frame["LoanApproved"].astype(int)
+    categorical: list[str] = []
+    numeric = [feature for feature in PREDICTORS if feature in frame.columns]
+    target = frame[TARGET].astype(int)
     approved = int(target.sum())
     denied = int((target == 0).sum())
 
@@ -109,12 +88,7 @@ def main() -> None:
             }
         )
 
-    focus = [feature for feature in FOCUS if feature in numeric]
-    full_columns = [feature for feature in numeric if feature != "RiskScore"] + ["LoanApproved"]
-    full = frame[full_columns].astype(float).corr()
-    full_labels = list(full.columns)
-    full_matrix = [[round(float(full.loc[row, column]), 2) for column in full_labels] for row in full_labels]
-    correlated = frame[focus + ["LoanApproved"]].astype(float).corr()
+    correlated = frame[numeric + [TARGET]].astype(float).corr()
     labels = list(correlated.columns)
     matrix = [[round(float(correlated.loc[row, column]), 3) for column in labels] for row in labels]
     with_target = (
@@ -124,22 +98,7 @@ def main() -> None:
         .sort_values(ascending=False)
     )
 
-    sample_columns = [
-        "Age",
-        "EmploymentStatus",
-        "EducationLevel",
-        "AnnualIncome",
-        "CreditScore",
-        "LoanAmount",
-        "LoanDuration",
-        "InterestRate",
-        "MonthlyIncome",
-        "DebtToIncomeRatio",
-        "LoanPurpose",
-        "NetWorth",
-        "LoanApproved",
-    ]
-    sample_columns = [column for column in sample_columns if column in frame.columns]
+    sample_columns = [column for column in DIAGRAM if column in frame.columns]
     denied_rows = frame.loc[target == 0, sample_columns].iloc[::800].head(SAMPLE_PER_CLASS)
     approved_rows = frame.loc[target == 1, sample_columns].iloc[::200].head(SAMPLE_PER_CLASS)
     sample = pd.concat([denied_rows, approved_rows], ignore_index=True)
@@ -153,7 +112,6 @@ def main() -> None:
         "categorical": {column: category_rows(frame, column) for column in categorical},
         "histograms": {feature: histogram(frame[feature]) for feature in numeric},
         "correlation": {"features": labels, "matrix": matrix},
-        "full_correlation": {"features": full_labels, "matrix": full_matrix},
         "strongest_with_approval": [
             {"feature": feature, "correlation": round(float(correlated.loc[feature, "LoanApproved"]), 3)}
             for feature in with_target.index

@@ -218,14 +218,7 @@ if __name__ == "__main__":
     result = predict(card, values)
     print(f"row0 label={result['label']} p_approved={result['p_approved']:.4f}")
     for name in ("medio", "aprobada", "rechazada"):
-        profile = dict(card["profiles"][name])
-        profile["MonthlyLoanPayment"] = monthly_payment(
-            profile["LoanAmount"], profile["InterestRate"], int(profile["LoanDuration"])
-        )
-        profile["TotalDebtToIncomeRatio"] = total_debt_ratio(
-            profile["MonthlyDebtPayments"], profile["MonthlyLoanPayment"], profile["MonthlyIncome"]
-        )
-        scored = predict(card, profile)
+        scored = predict(card, card["profiles"][name])
         print(f"{name}: {scored['label']} p={scored['p_approved']:.3f}")
     if SCORES_PATH.exists():
         labels, probabilities = load_test_scores()

@@ -19,24 +19,24 @@ GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el 
 La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
 
 - Descripción del problema: la respuesta es aprobada o no aprobada, y se explican las variables.
-- Estadísticos y análisis exploratorio: descriptivos, distribución, histogramas, categorías, correlación y una muestra.
-- Desempeño del modelo: ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II.
-- Formulario de evaluación de crédito: pide las diez variables de mayor coeficiente y parte de un perfil del archivo para el resto. La cuota sale de la anualidad del monto, la tasa y el plazo. La clase usa el umbral de la sección de desempeño.
+- Estadísticos y análisis exploratorio: descriptivos, histogramas y correlación de las trece variables del diagrama, más la curva ROC del modelo reducido.
+- Desempeño del modelo: ROC-AUC, curva ROC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de esas variables.
+- Formulario de evaluación de crédito: pide las doce predictoras del diagrama. La decimotercera es la respuesta. La clase usa el umbral de la sección de desempeño.
 - Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
 
 ### Modelo
 
-Regresión logística. Es el modelo que el notebook entrena sobre `Loan.csv` y, entre los clasificadores comparados, el de mejor ROC-AUC (0,990 en la prueba). HistGradientBoosting queda 0,007 por encima en F1 ponderado; la diferencia no compensa perder los coeficientes, que son los que permiten explicar cada solicitud.
+Regresión logística entrenada solo con las doce predictoras del diagrama de correlación. `LoanApproved` es la decimotercera variable de ese diagrama y es la respuesta. En la prueba de 6.000 solicitudes el ROC-AUC queda en 0,977.
 
-No se usa `RiskScore`: por sí solo separa las clases y está construido con la decisión. `ApplicationDate` tampoco entra.
+No se usa `RiskScore`: por sí solo separa las clases y está construido con la decisión. `ApplicationDate` tampoco entra. El resto de columnas del archivo queda fuera porque no está en el diagrama.
 
-El detalle, la comparación y los coeficientes están en `docs/model_card.json`. Para repetir el entrenamiento:
+El detalle y los coeficientes están en `docs/model_card.json`. Para repetir el entrenamiento de este modelo:
 
 ```bash
 pip install -r requirements.txt
-python scripts/train_model.py
+python scripts/fit_reduced_model.py
 ```
 
 ### Correr en local

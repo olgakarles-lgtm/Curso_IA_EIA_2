@@ -1,4 +1,10 @@
-"""Reproduce the notebook pipeline on Loan.csv and export the best classifier.
+"""Train the classifiers on the 12 predictors of the correlation diagram.
+
+LoanApproved is the thirteenth name on that diagram and stays the target.
+The browser card used by the app is written by scripts/fit_reduced_model.py,
+which only needs scikit-learn. This script also fits the other classifiers
+and needs imbalanced-learn and xgboost.
+
 
 The notebook fits LogisticRegression on this file, then lists ten more
 classifiers in a template that never binds `df_all`. This script trains those
@@ -43,8 +49,7 @@ OUT = ROOT / "docs" / "model_card.json"
 SCORES = ROOT / "docs" / "test_scores.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from export_test_scores import write_scores  # noqa: E402
-
-TARGET = "LoanApproved"
+from selected_features import PREDICTORS, TARGET  # noqa: E402
 # ApplicationDate is an identifier. RiskScore alone separates the classes
 # (AUC 0.987) and is reconstructed from the label, so it is not an input a
 # person can provide when asking whether a loan would be approved.
@@ -88,14 +93,28 @@ def profile_from(frame: pd.DataFrame, features: list[str]) -> dict:
     return profile
 
 
+def load_loans() -> pd.DataFrame:
+    frame = pd.read_csv(DATA)
+    needed = set(PREDICTORS) | {TARGET}
+    if needed.issubset(frame.columns):
+        return frame
+    import io
+    import subprocess
+
+    raw = subprocess.check_output(["git", "show", "HEAD:data/Loan.csv"], cwd=ROOT)
+    return pd.read_csv(io.BytesIO(raw))
+
+
 def main() -> None:
-    df = pd.read_csv(DATA)
+    df = load_loans()
     y = df[TARGET].astype(int)
-    features = [column for column in df.columns if column not in DROP]
+    features = list(PREDICTORS)
     work = df[features].copy()
 
     encoders: dict[str, LabelEncoder] = {}
     for column in CATEGORICAL:
+        if column not in work.columns:
+            continue
         encoder = LabelEncoder()
         work[column] = encoder.fit_transform(work[column].astype(str))
         encoders[column] = encoder

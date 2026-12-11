@@ -10,15 +10,12 @@ import streamlit as st
 
 from groq_client import chat, choose_model, list_chat_models
 from model_runtime import (
-    COMPUTED_FEATURES,
     PERCENT_FEATURES,
     evaluate_threshold,
     load_card,
     load_test_scores,
-    monthly_payment,
     outside_training_range,
     predict,
-    total_debt_ratio,
 )
 
 CARD = load_card()
@@ -131,61 +128,26 @@ WHY = {
 
 GROUPS = (
     (
-        "Capacidad de pago",
-        "Estas variables dicen si el ingreso alcanza para la deuda que ya existe y para una cuota nueva.",
+        "Ingreso y deudas",
+        "Dicen si el ingreso alcanza para las deudas que ya existen y para la carga de este crédito.",
         [
-            "MonthlyIncome",
             "AnnualIncome",
+            "MonthlyIncome",
             "MonthlyDebtPayments",
             "DebtToIncomeRatio",
+            "TotalDebtToIncomeRatio",
             "NetWorth",
-            "TotalAssets",
-            "TotalLiabilities",
-            "SavingsAccountBalance",
-            "CheckingAccountBalance",
         ],
     ),
     (
         "Condiciones del crédito",
-        "El monto, el plazo y la tasa arman la cuota. El destino dice para qué se pide el dinero.",
-        [
-            "LoanAmount",
-            "LoanDuration",
-            "InterestRate",
-            "BaseInterestRate",
-            "LoanPurpose",
-            "MonthlyLoanPayment",
-            "TotalDebtToIncomeRatio",
-        ],
+        "El monto, el plazo y la tasa describen el crédito que se pide. Están en el diagrama de correlación.",
+        ["LoanAmount", "LoanDuration", "InterestRate"],
     ),
     (
-        "Historial de crédito",
-        "Describen cómo se ha pedido y pagado crédito antes. Ninguna decide sola.",
-        [
-            "CreditScore",
-            "LengthOfCreditHistory",
-            "CreditCardUtilizationRate",
-            "NumberOfOpenCreditLines",
-            "NumberOfCreditInquiries",
-            "BankruptcyHistory",
-            "PreviousLoanDefaults",
-            "PaymentHistory",
-            "UtilityBillsPaymentHistory",
-        ],
-    ),
-    (
-        "Estabilidad de la persona",
-        "Sitúan el ingreso en un empleo, una vivienda y un hogar. Las categorías son códigos, no una escala de mejor a peor.",
-        [
-            "Age",
-            "Experience",
-            "EmploymentStatus",
-            "EducationLevel",
-            "JobTenure",
-            "MaritalStatus",
-            "NumberOfDependents",
-            "HomeOwnershipStatus",
-        ],
+        "Persona y puntaje",
+        "La edad, la experiencia y el puntaje sitúan a la persona. El puntaje no se lee solo: convive con la tasa y el ingreso.",
+        ["Age", "Experience", "CreditScore"],
     ),
 )
 
@@ -223,33 +185,7 @@ MONEY_FEATURES = {
     "MonthlyLoanPayment",
 }
 DURATIONS = list(range(12, 121, 12))
-_RANKED_INPUTS = [
-    feature
-    for feature, _coef in sorted(
-        (
-            (feature, abs(float(coef)))
-            for feature, coef in zip(CARD["features"], CARD["model"]["coefficients"])
-            if feature not in COMPUTED_FEATURES
-        ),
-        key=lambda item: item[1],
-        reverse=True,
-    )
-]
-PRINCIPAL_FIELDS = _RANKED_INPUTS[:10]
-FORM_GROUPS = (
-    ("Capacidad y crédito", ["MonthlyIncome", "NetWorth", "LoanAmount", "InterestRate"]),
-    (
-        "Persona e historial",
-        [
-            "Age",
-            "Experience",
-            "CreditScore",
-            "LengthOfCreditHistory",
-            "BankruptcyHistory",
-            "PreviousLoanDefaults",
-        ],
-    ),
-)
+FORM_GROUPS = tuple((title, features) for title, _text, features in GROUPS)
 _grouped = [feature for _, _, features in GROUPS for feature in features]
 _form_fields = [feature for _, features in FORM_GROUPS for feature in features]
 MINI_KIND = {
@@ -299,12 +235,12 @@ _MINI_MARK = {
     "pillars": "<i></i><i></i><i></i>",
     "calc": "<i></i><b></b>",
 }
-if set(_grouped) != set(CARD["features"]) or set(WHY) != set(CARD["features"]):
+if set(_grouped) != set(CARD["features"]) or not set(CARD["features"]) <= set(WHY):
     raise RuntimeError("La descripción no cubre todas las variables del modelo.")
-if set(MINI_KIND) != set(CARD["features"]) or set(_MINI_MARK) != set(MINI_KIND.values()):
+if not set(CARD["features"]) <= set(MINI_KIND) or not set(MINI_KIND[feature] for feature in CARD["features"]) <= set(_MINI_MARK):
     raise RuntimeError("Cada variable de la descripción necesita una marca visual.")
-if set(_form_fields) != set(PRINCIPAL_FIELDS):
-    raise RuntimeError("El formulario no coincide con las diez variables de mayor coeficiente.")
+if set(_form_fields) != set(CARD["features"]):
+    raise RuntimeError("El formulario no pide exactamente las variables del modelo.")
 
 
 def feature_label(name: str) -> str:
@@ -376,7 +312,7 @@ def _widget_default(feature: str, raw) -> object:
         return min(DURATIONS, key=lambda item: abs(item - int(float(raw))))
     if feature in ("BankruptcyHistory", "PreviousLoanDefaults"):
         return 1 if int(round(float(raw))) == 1 else 0
-    if feature in PERCENT_FEATURES:
+    if feature in PERCENT_FEATURES or feature == "TotalDebtToIncomeRatio":
         return round(float(raw) * 100, 2)
     if feature in INTEGER_FEATURES:
         return int(round(float(raw)))
@@ -385,10 +321,8 @@ def _widget_default(feature: str, raw) -> object:
 
 def apply_profile(name: str) -> None:
     profile = CARD["profiles"][name]
-    for feature, raw in profile.items():
-        if feature in COMPUTED_FEATURES:
-            continue
-        st.session_state[widget_key(feature)] = _widget_default(feature, raw)
+    for feature in CARD["features"]:
+        st.session_state[widget_key(feature)] = _widget_default(feature, profile[feature])
     st.session_state["profile_name"] = name
 
 
@@ -401,7 +335,7 @@ def read_widget(feature: str):
     spec = CARD["feature_spec"][feature]
     if spec["type"] == "categorical":
         return str(raw)
-    if feature in PERCENT_FEATURES:
+    if feature in PERCENT_FEATURES or feature == "TotalDebtToIncomeRatio":
         return float(raw) / 100.0
     if feature in INTEGER_FEATURES or feature in ("BankruptcyHistory", "PreviousLoanDefaults"):
         return int(raw)
@@ -409,14 +343,7 @@ def read_widget(feature: str):
 
 
 def build_application() -> dict:
-    values = {feature: read_widget(feature) for feature in CARD["features"] if feature not in COMPUTED_FEATURES}
-    values["MonthlyLoanPayment"] = monthly_payment(
-        values["LoanAmount"], values["InterestRate"], int(values["LoanDuration"])
-    )
-    values["TotalDebtToIncomeRatio"] = total_debt_ratio(
-        values["MonthlyDebtPayments"], values["MonthlyLoanPayment"], values["MonthlyIncome"]
-    )
-    return values
+    return {feature: read_widget(feature) for feature in CARD["features"]}
 
 
 def _bound_text(feature: str) -> str:
@@ -462,7 +389,7 @@ def current_threshold() -> float:
 
 
 def input_features() -> list[str]:
-    return [feature for feature in CARD["features"] if feature not in COMPUTED_FEATURES]
+    return list(CARD["features"])
 
 
 def snapshot_inputs() -> None:
@@ -494,22 +421,20 @@ def system_prompt(case: dict | None, threshold: float) -> str:
         key=lambda item: abs(item[1]),
         reverse=True,
     )
-    coefficient_lines = "\n".join(f"- {LABELS[name]} ({name}): {coef:+.3f}" for name, coef in coefficients[:10])
-    leader = CARD["leaderboard"][0]
+    coefficient_lines = "\n".join(f"- {LABELS[name]} ({name}): {coef:+.3f}" for name, coef in coefficients)
     case_block = ""
     if case:
         case_block = "\n\nÚltima solicitud evaluada, en JSON:\n" + json.dumps(case, ensure_ascii=False)
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cinco secciones: descripción del problema, estadísticos, desempeño del modelo, formulario y este analista. El formulario pide solo las diez variables de mayor coeficiente. El resto sale del perfil de partida (valores medios, solicitud que suele aprobarse o que suele rechazarse) y no se muestra. La cuota y la deuda total sobre ingreso se calculan. Un modelo de regresión logística estima si quedaría aprobada o no.
+La aplicación tiene cinco secciones: descripción del problema, estadísticos, desempeño del modelo, formulario y este analista. El formulario pide las doce predictoras del diagrama de correlación. La decimotercera variable de ese diagrama es la respuesta, aprobada o no aprobada, y no se pide. El resto de columnas del archivo no entra al modelo. Un perfil de partida rellena esas doce variables (valores medios, solicitud que suele aprobarse o que suele rechazarse). La regresión logística estima si quedaría aprobada.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
-- Se entrenó con las 20.000 filas de Loan.csv. Se aprueba el {CARD["approval_rate"]:.1%} de esas solicitudes.
-- División 70/30 estratificada, random_state 42. Las categorías se codificaron con LabelEncoder, como en el notebook. Los números de una categoría no significan más o menos estudios, ni mejor vivienda: son códigos alfabéticos.
+- Se entrenó con las 20.000 filas de Loan.csv y solo con las variables del diagrama de correlación. Se aprueba el {CARD["approval_rate"]:.1%} de esas solicitudes.
+- División 70/30 estratificada, random_state 42. Este subconjunto no tiene variables categóricas.
 - StandardScaler se ajustó solo con entrenamiento. SMOTE equilibró las dos clases solo en entrenamiento.
-- Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no.
-- {leader["model"]} tuvo el F1 ponderado más alto ({leader["f1_weighted"]:.3f}). La regresión logística quedó muy cerca y tiene el mejor ROC-AUC, por eso es el modelo de la aplicación: la probabilidad se puede explicar.
+- Métricas en prueba con el umbral 0,5: F1 ponderado {metrics["f1_weighted"]:.3f}, ROC-AUC {metrics["roc_auc"]:.3f}, exactitud {metrics["accuracy"]:.3f}. Con otro umbral cambian el F1 y la exactitud; el ROC-AUC no. La curva ROC de la aplicación es la de este modelo reducido.
 - Umbral de decisión elegido ahora: {threshold:.2f}. Si la probabilidad de aprobación es mayor o igual que ese umbral, la clase es aprobada. Lo mueve quien usa la aplicación en Desempeño del modelo. Subirlo reduce el Error Tipo I (aprobar una solicitud que no se aprobó) y aumenta el Error Tipo II (rechazar una que sí se aprobó). Bajarlo hace lo contrario.
 - {CARD["probability_note"]}
 - No se pide RiskScore. {CARD["excluded_features"]["RiskScore"]}
@@ -517,15 +442,15 @@ Hechos del modelo:
 - Coeficientes en log-odds, sobre la variable ya estandarizada. Son efectos parciales con los demás datos fijos:
 {coefficient_lines}
 - El puntaje de crédito tiene coeficiente negativo. Con la tasa y el ingreso ya en el modelo, el puntaje no se lee como "más alto, siempre mejor".
-- La cuota mensual es la anualidad exacta del monto, la tasa y el plazo. La deuda total sobre ingreso es (deudas mensuales + cuota) / ingreso mensual. Esas dos cifras no se piden: se calculan.
+- La deuda total sobre ingreso se pide tal como está en el archivo. No se recalcula al evaluar.
 
 Cuando comentes un resultado:
 1. Di la clase y cómo leer la probabilidad de esa clase.
 2. Di si queda cerca o lejos del umbral elegido y qué alcance tiene entonces la respuesta.
 3. Nombra los datos que empujan hacia aprobar y hacia rechazar, como efectos parciales.
-4. Cierra con una limitación concreta: SMOTE, códigos categóricos, valores fuera del archivo o el hecho de que esto no es una decisión bancaria.
+4. Cierra con una limitación concreta: SMOTE, el uso de solo las variables del diagrama, valores fuera del archivo o el hecho de que esto no es una decisión bancaria.
 
-No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cinco secciones, el formulario, el cálculo de la cuota y cómo conectar Groq. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
+No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cinco secciones, el formulario de doce variables y cómo conectar Groq. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
 
 
 def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
@@ -546,7 +471,6 @@ def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
         "probabilidad_de_aprobacion": round(result["p_approved"], 4),
         "probabilidad_de_la_clase_predicha": round(result["p_class"], 4),
         "umbral": result["threshold"],
-        "cuota_mensual": round(values["MonthlyLoanPayment"], 2),
         "deuda_total_sobre_ingreso": round(values["TotalDebtToIncomeRatio"], 4),
         "datos": [
             {"dato": LABELS[feature], "valor": display_value(feature, values[feature])}
@@ -673,6 +597,53 @@ def html_heatmap(payload: dict) -> str:
         + "".join(body)
         + "</tbody></table></div>"
     )
+
+
+def html_roc(roc: dict, auc: float) -> str:
+    """SVG of the test-set ROC curve. The diagonal is chance."""
+    fpr = [float(value) for value in roc["fpr"]]
+    tpr = [float(value) for value in roc["tpr"]]
+    width, height = 420, 320
+    left, right, top, bottom = 52, 18, 16, 46
+    plot_w = width - left - right
+    plot_h = height - top - bottom
+
+    def xy(x_value: float, y_value: float) -> tuple[float, float]:
+        return left + x_value * plot_w, top + (1.0 - y_value) * plot_h
+
+    curve = " ".join(f"{xy(x_value, y_value)[0]:.1f},{xy(x_value, y_value)[1]:.1f}" for x_value, y_value in zip(fpr, tpr))
+    area_points = [xy(0, 0), *[xy(x_value, y_value) for x_value, y_value in zip(fpr, tpr)], xy(1, 0)]
+    area = " ".join(f"{x_pos:.1f},{y_pos:.1f}" for x_pos, y_pos in area_points)
+    start_x, start_y = xy(0, 0)
+    end_x, end_y = xy(1, 1)
+    grid = []
+    labels = []
+    for step in (0, 0.25, 0.5, 0.75, 1):
+        x_pos, y_pos = xy(step, step)
+        grid.append(
+            f'<line x1="{x_pos:.1f}" y1="{top}" x2="{x_pos:.1f}" y2="{top + plot_h:.1f}" stroke="#e6ebf0"/>'
+            f'<line x1="{left}" y1="{y_pos:.1f}" x2="{left + plot_w:.1f}" y2="{y_pos:.1f}" stroke="#e6ebf0"/>'
+        )
+        tick = f"{step:.2f}".replace(".", ",")
+        labels.append(
+            f'<text x="{x_pos:.1f}" y="{top + plot_h + 16}" text-anchor="middle" font-size="11" fill="#4e5c6b">{tick}</text>'
+            f'<text x="{left - 8}" y="{y_pos + 4:.1f}" text-anchor="end" font-size="11" fill="#4e5c6b">{tick}</text>'
+        )
+    auc_label = f"{auc:.3f}".replace(".", ",")
+    return f"""
+    <div class="roc-wrap" role="img" aria-label="Curva ROC del modelo con las variables del diagrama. Área bajo la curva {auc_label}.">
+      <svg viewBox="0 0 {width} {height}" xmlns="http://www.w3.org/2000/svg">
+        {''.join(grid)}
+        <line x1="{start_x:.1f}" y1="{start_y:.1f}" x2="{end_x:.1f}" y2="{end_y:.1f}" stroke="#8b98a8" stroke-dasharray="5 4" stroke-width="1.5"/>
+        <polygon points="{area}" fill="#1f4e79" fill-opacity="0.12"/>
+        <polyline points="{curve}" fill="none" stroke="#1f4e79" stroke-width="2.75" stroke-linejoin="round"/>
+        {''.join(labels)}
+        <text x="{left + plot_w / 2:.1f}" y="{height - 6}" text-anchor="middle" font-size="12" fill="#1a2332">Falsos positivos</text>
+        <text x="14" y="{top + plot_h / 2:.1f}" text-anchor="middle" font-size="12" fill="#1a2332" transform="rotate(-90 14 {top + plot_h / 2:.1f})">Verdaderos positivos</text>
+        <text x="{left + 8}" y="{top + 18}" font-size="13" font-weight="700" fill="#1f4e79">AUC {auc_label}</text>
+      </svg>
+    </div>
+    """
 
 
 def inject_css() -> None:
@@ -875,6 +846,14 @@ def inject_css() -> None:
             0%, 38%, 78%, 100% { opacity: 1; }
             45%, 70% { opacity: 0.28; }
         }
+        .roc-wrap {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.7rem 0.85rem 0.35rem;
+            margin: 0.35rem 0 0.85rem;
+        }
+        .roc-wrap svg { width: 100%; height: auto; max-width: 520px; display: block; }
         .scene {
             margin: 0.35rem 0 0.85rem 0;
             background: #ffffff;
@@ -1203,14 +1182,14 @@ def scene_together() -> None:
         <div class="formula second">
           <span>Deudas</span><span>Cuota</span><span>Ingreso</span><strong>Deuda total / ingreso</strong>
         </div>
-        <p class="scene-note">Primero se ve el ingreso. Cuando entran la tasa y la deuda, la lectura cambia. Abajo, las dos cifras que calcula la aplicación.</p>
+        <p class="scene-note">Primero se ve el ingreso. Cuando entran la tasa y la deuda, la lectura cambia. La deuda total sobre ingreso se pide con el valor del archivo.</p>
         """,
-        "Ingreso, tasa y deuda se leen juntos. La cuota sale del monto, la tasa y el plazo. La deuda total compara deudas y cuota con el ingreso.",
+        "Ingreso, tasa y deuda se leen juntos. La deuda total sobre ingreso compara deudas y cuota con el ingreso.",
     )
 
 
 def scene_group(title: str) -> None:
-    if title == "Capacidad de pago":
+    if title == "Ingreso y deudas":
         _scene(
             """
             <div class="vbars">
@@ -1227,31 +1206,21 @@ def scene_group(title: str) -> None:
             <div class="formula">
               <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Cuota</strong>
             </div>
-            <div class="chips"><span>Vivienda</span><span>Vehículo</span><span>Educación</span><span>Deudas</span></div>
-            <p class="scene-note">Monto, tasa y plazo arman la cuota. El destino no entra en esa cuenta: dice para qué se pide el dinero.</p>
+            <p class="scene-note">Monto, tasa y plazo describen el crédito. Esas tres están en el diagrama y se piden en el formulario.</p>
             """,
-            "El monto, la tasa y el plazo se reúnen en la cuota. El destino es una categoría aparte.",
+            "El monto, la tasa y el plazo describen el crédito pedido.",
         )
-    elif title == "Historial de crédito":
-        months = "".join('<i class="late"></i>' if index == 8 else "<i></i>" for index in range(12))
-        _scene(
-            f"""
-            <div class="months">{months}</div>
-            <p class="scene-note">Doce meses de pago. Un atraso, en rojo, cambia la lectura del historial.</p>
-            """,
-            "Doce meses de pago, uno de ellos tarde.",
-        )
-    elif title == "Estabilidad de la persona":
+    elif title == "Persona y puntaje":
         _scene(
             """
             <div class="stable">
-              <div class="pillar"><i></i><em>Empleo</em></div>
-              <div class="pillar"><i></i><em>Vivienda</em></div>
-              <div class="pillar"><i></i><em>Hogar</em></div>
+              <div class="pillar"><i></i><em>Edad</em></div>
+              <div class="pillar"><i></i><em>Experiencia</em></div>
+              <div class="pillar"><i></i><em>Puntaje</em></div>
             </div>
-            <p class="scene-note">Tres datos distintos sitúan el ingreso. El color no es una nota de mejor a peor.</p>
+            <p class="scene-note">Tres datos de la persona. El color no es una nota de mejor a peor.</p>
             """,
-            "Empleo, vivienda y hogar describen la estabilidad. No forman una escala.",
+            "Edad, experiencia y puntaje de crédito. No forman una escala de mejor a peor.",
         )
 
 
@@ -1301,12 +1270,12 @@ def scene_excluded() -> None:
             <span>Casi copia la decisión.</span>
           </article>
           <article class="kept">
-            <strong>El resto entra</strong>
-            <span>Son las variables del modelo.</span>
+            <strong>El diagrama</strong>
+            <span>Esas doce variables sí entran.</span>
           </article>
         </div>
         """,
-        "La fecha y el puntaje de riesgo interno quedan fuera. El resto de las variables se conserva.",
+        "La fecha y el puntaje de riesgo interno quedan fuera. Entran las doce predictoras del diagrama de correlación.",
     )
 
 
@@ -1336,20 +1305,18 @@ def page_problem() -> None:
     st.markdown('<p class="section-label">Entran juntas</p>', unsafe_allow_html=True)
     scene_together()
     st.markdown(
-        "Las variables entran juntas. Un ingreso alto no aprueba por sí solo, ni una consulta de crédito rechaza por sí sola. "
-        "El modelo mira el efecto de cada dato con los demás fijos. Por eso la cuota y la deuda total sobre ingreso se calculan "
-        "dentro de la aplicación: salen del monto, la tasa, el plazo, las deudas y el ingreso, y no se le piden al usuario."
+        "Las variables del diagrama entran juntas. Un ingreso alto no aprueba por sí solo, ni una tasa alta rechaza por sí sola. "
+        "El modelo mira el efecto de cada dato con los demás fijos. La deuda total sobre ingreso se pide tal como está en el archivo."
     )
     for title, text, features in GROUPS:
         scene_group(title)
         st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
         st.markdown(text)
         for feature in features:
-            computed = " Se calcula, no se diligencia." if feature in COMPUTED_FEATURES else ""
             kind = MINI_KIND[feature]
             st.markdown(
                 f'<div class="why"><span class="mini mini-{kind}">{_MINI_MARK[kind]}</span>'
-                f"<p><strong>{html.escape(LABELS[feature])}.</strong> {html.escape(WHY[feature])}{html.escape(computed)}</p></div>",
+                f"<p><strong>{html.escape(LABELS[feature])}.</strong> {html.escape(WHY[feature])}</p></div>",
                 unsafe_allow_html=True,
             )
     ranked = sorted(
@@ -1360,8 +1327,7 @@ def page_problem() -> None:
     st.markdown('<p class="section-label">Las que más mueven la estimación</p>', unsafe_allow_html=True)
     scene_coefficients(ranked)
     st.markdown(
-        "El signo es el efecto con el resto de datos fijos, sobre la variable ya estandarizada. "
-        "En las categorías, el número es un código alfabético, no una nota de mejor a peor."
+        "El signo es el efecto con el resto de datos fijos, sobre la variable ya estandarizada."
     )
     for name, coefficient in ranked:
         direction = "empuja hacia aprobar cuando el valor estandarizado sube" if coefficient > 0 else "empuja hacia no aprobar cuando el valor estandarizado sube"
@@ -1370,6 +1336,11 @@ def page_problem() -> None:
     scene_excluded()
     st.markdown(f"**Fecha de la solicitud.** {CARD['excluded_features']['ApplicationDate']}")
     st.markdown(f"**Puntaje de riesgo interno.** {CARD['excluded_features']['RiskScore']}")
+    st.markdown(
+        "Tampoco entran el empleo, los estudios, el estado civil, la vivienda, el destino, "
+        "el historial detallado, los activos y pasivos por separado ni la cuota calculada. "
+        "No están entre las trece del diagrama de correlación."
+    )
     next_section(SECTIONS[1], "Seguir a estadísticos y análisis")
 
 
@@ -1377,7 +1348,7 @@ def page_eda() -> None:
     section_heading(
         "Sección 2",
         "Estadísticos y análisis exploratorio",
-        "Las cifras y los gráficos salen de las 20.000 solicitudes de Loan.csv, el mismo archivo del notebook.",
+        "Los estadísticos son de las trece variables del diagrama de correlación, sobre las 20.000 solicitudes de Loan.csv.",
     )
     left, right, third = st.columns(3)
     left.metric("Solicitudes", _count(EDA["rows"]))
@@ -1399,9 +1370,15 @@ def page_eda() -> None:
     )
 
     st.markdown('<p class="section-label">Estadísticos descriptivos</p>', unsafe_allow_html=True)
-    st.markdown("Media, desviación, mínimo, mediana y máximo de cada variable numérica que usa el modelo.")
+    st.markdown(
+        "Media, desviación, mínimo, mediana y máximo de las doce predictoras del diagrama. "
+        "La decimotercera es la respuesta, ya resumida arriba. En ese diagrama no hay categóricas."
+    )
     rows = []
+    model_features = set(CARD["features"])
     for item in EDA["numeric"]:
+        if item["feature"] not in model_features:
+            continue
         feature = item["feature"]
         rows.append(
             {
@@ -1416,8 +1393,8 @@ def page_eda() -> None:
     st.dataframe(rows, hide_index=True, use_container_width=True)
 
     st.markdown('<p class="section-label">Histogramas</p>', unsafe_allow_html=True)
-    st.markdown("El notebook dibuja un histograma por variable numérica. Aquí se elige cuál ver.")
-    histogram_features = list(EDA["histograms"])
+    st.markdown("Un histograma por cada predictora numérica del diagrama.")
+    histogram_features = [feature for feature in EDA["histograms"] if feature in model_features]
     selected = st.selectbox(
         "Variable numérica",
         histogram_features,
@@ -1433,47 +1410,10 @@ def page_eda() -> None:
         bars.append((label, count, _count(count)))
     st.markdown(html_bars(bars), unsafe_allow_html=True)
 
-    st.markdown('<p class="section-label">Categorías</p>', unsafe_allow_html=True)
-    st.markdown(
-        "El notebook cuenta cada categoría. Debajo del conteo está la tasa de aprobación dentro de esa categoría, "
-        "para ver si el grupo se parece al 23,9 % general."
-    )
-    categorical = list(EDA["categorical"])
-    chosen = st.selectbox(
-        "Variable categórica",
-        categorical,
-        format_func=lambda feature: LABELS[feature],
-        key="eda_category",
-    )
-    levels = EDA["categorical"][chosen]
-    st.markdown(
-        html_bars(
-            [
-                (VALUE_LABELS.get(item["value"], item["value"]), item["count"], _count(item["count"]))
-                for item in levels
-            ]
-        ),
-        unsafe_allow_html=True,
-    )
-    st.markdown("Tasa de aprobación dentro de cada categoría:")
-    st.markdown(
-        html_bars(
-            [
-                (
-                    VALUE_LABELS.get(item["value"], item["value"]),
-                    item["approval_rate"],
-                    _percent(item["approval_rate"]),
-                )
-                for item in levels
-            ]
-        ),
-        unsafe_allow_html=True,
-    )
-
     st.markdown('<p class="section-label">Correlación</p>', unsafe_allow_html=True)
     st.markdown(
-        "El notebook muestra una matriz de correlación. Esta es la de las variables que más se relacionan con la cuota y el ingreso. "
-        "Azul es relación positiva y rojo es negativa. RiskScore no entra: casi copia la decisión y ocultaría el resto."
+        "Estas son las trece variables del diagrama: doce predictoras y la respuesta. "
+        "Azul es relación positiva y rojo es negativa."
     )
     strongest = EDA["strongest_with_approval"][:4]
     reading = ", ".join(
@@ -1482,11 +1422,18 @@ def page_eda() -> None:
     )
     st.markdown(f"Con la aprobación, las relaciones más marcadas de este grupo son {reading}.")
     st.markdown(html_heatmap(EDA["correlation"]), unsafe_allow_html=True)
-    with st.expander("Matriz completa de las variables numéricas del modelo"):
-        st.markdown(html_heatmap(EDA["full_correlation"]), unsafe_allow_html=True)
+    st.markdown('<p class="section-label">Curva ROC</p>', unsafe_allow_html=True)
+    st.markdown(
+        "Curva del modelo entrenado solo con esas predictoras, sobre las 6.000 solicitudes de prueba. "
+        "La línea punteada es el azar. Mientras más se acerca la curva a la esquina superior izquierda, mejor ordena las solicitudes. "
+        "No cambia al mover el umbral: el umbral elige un punto sobre esta misma curva."
+    )
+    st.markdown(html_roc(CARD["roc"], CARD["metrics"]["roc_auc"]), unsafe_allow_html=True)
 
     st.markdown('<p class="section-label">Muestra del archivo</p>', unsafe_allow_html=True)
-    st.markdown("Doce solicitudes reales: seis no aprobadas y seis aprobadas. No es una ficha completa; es una lectura del archivo.")
+    st.markdown(
+        "Doce solicitudes reales, con las columnas del diagrama: seis no aprobadas y seis aprobadas."
+    )
     sample_rows = []
     for record in EDA["sample"]:
         row = {}
@@ -1512,7 +1459,7 @@ def page_model() -> None:
     section_heading(
         "Sección 3",
         "Desempeño del modelo",
-        "Las cifras son de las 6.000 solicitudes de prueba. El umbral que dejes aquí es el que usa el formulario.",
+        "Las cifras son de las 6.000 solicitudes de prueba del modelo con las variables del diagrama. El umbral que dejes aquí es el que usa el formulario.",
     )
     roc_auc = CARD["metrics"]["roc_auc"]
     auc_col, note_col = st.columns([0.4, 0.6])
@@ -1522,6 +1469,7 @@ def page_model() -> None:
         f"En el umbral 0,5 de la ficha, la exactitud es {_percent(BASE_REPORT['accuracy'])} "
         f"y el F1 ponderado es {BASE_REPORT['f1_weighted']:.3f}."
     )
+    st.markdown(html_roc(CARD["roc"], roc_auc), unsafe_allow_html=True)
     if "threshold_slider" not in st.session_state:
         st.session_state.threshold_slider = float(st.session_state.decision_threshold)
     threshold = st.slider(
@@ -1611,15 +1559,10 @@ def page_model() -> None:
         f"De las que sí se aprobaron, reconoce {_percent(report['recall_approved'])}. "
         f"Entre las no aprobadas acierta el {_percent(report['specificity'])}."
     )
-    with st.expander("Comparación del notebook, en el umbral 0,5"):
+    with st.expander("Cómo se obtuvo este modelo"):
         st.markdown(CARD["selection_rule"])
         for row in CARD["leaderboard"]:
-            mark = " · en uso" if row["model"] == CARD["model_name"] else ""
-            st.write(f"{row['model']}{mark}: F1 {row['f1_weighted']:.3f} · AUC {row['roc_auc']:.3f}")
-        st.caption(
-            "SVC figuraba en la lista del notebook. Con 20.000 filas y probabilidades "
-            "no termina en un tiempo razonable, y esa celda no se ejecutó sobre Loan.csv."
-        )
+            st.write(f"{row['model']}: F1 {row['f1_weighted']:.3f} · AUC {row['roc_auc']:.3f}")
     next_section(SECTIONS[3], "Seguir al formulario")
 
 
@@ -1640,7 +1583,7 @@ def render_result(values: dict, result: dict, flags: list[dict]) -> None:
     )
     st.markdown(local_reading(result))
     calc_left, calc_right = st.columns(2)
-    calc_left.metric("Cuota mensual", _money(values["MonthlyLoanPayment"]))
+    calc_left.metric("Ingreso mensual", _money(values["MonthlyIncome"]))
     calc_right.metric("Deuda total / ingreso", _percent(values["TotalDebtToIncomeRatio"]))
     if flags:
         names = ", ".join(LABELS[item["feature"]].lower() for item in flags)
@@ -1673,7 +1616,7 @@ def page_form() -> None:
     section_heading(
         "Sección 4",
         "Formulario de evaluación de crédito",
-        f"La clase usa el umbral de {_percent(threshold)} definido en Desempeño del modelo. Se piden las diez variables de mayor coeficiente. El resto queda en el perfil de partida.",
+        f"La clase usa el umbral de {_percent(threshold)} definido en Desempeño del modelo. Se piden las doce predictoras del diagrama de correlación.",
     )
     form_column, result_column = st.columns([1.12, 0.88], gap="large")
     with form_column:
@@ -1696,9 +1639,9 @@ def page_form() -> None:
                 st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
                 render_fields(features)
             st.caption(
-                "La cuota usa el monto y la tasa de aquí, y el plazo del perfil de partida. "
-                "La deuda total sobre ingreso suma esa cuota a las deudas del perfil y la divide entre el ingreso. "
-                "El empleo, los estudios, el destino y el resto no se piden: siguen el perfil elegido arriba."
+                "El diagrama tiene trece nombres. Aquí se piden las doce predictoras. "
+                "La respuesta, aprobada o no aprobada, la calcula el modelo. "
+                "El resto de columnas del archivo no se pide."
             )
             st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
             submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
