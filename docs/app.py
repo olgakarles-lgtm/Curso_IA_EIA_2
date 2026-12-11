@@ -391,38 +391,65 @@ def collect_form_errors() -> list[str]:
     return errors
 
 
+def _visible_label(feature: str) -> str:
+    spec = CARD["feature_spec"][feature]
+    if spec["type"] == "categorical" or feature in YES_NO:
+        return LABELS[feature]
+    return field_label(feature)
+
+
+def _field_help(feature: str) -> str:
+    spec = CARD["feature_spec"][feature]
+    if spec["type"] == "categorical":
+        return "Elige una opción. Empieza en blanco."
+    if feature in YES_NO:
+        return "Elige sí o no."
+    rule = FORM_LIMITS[feature]
+    if feature == "LoanDuration":
+        return "Entre 12 y 120 meses, de 12 en 12. Al hacer clic se selecciona el número para escribir otro."
+    return (
+        f"Entre {_limit_text(feature, rule['floor'])} y {_limit_text(feature, rule['max'])}. "
+        "Al hacer clic se selecciona el número para escribir otro."
+    )
+
+
 def field(feature: str) -> None:
     key = widget_key(feature)
     spec = CARD["feature_spec"][feature]
-    if spec["type"] == "categorical":
-        st.selectbox(
-            LABELS[feature],
-            category_options(feature),
-            index=None,
-            format_func=lambda label: VALUE_LABELS.get(label, label),
+    with st.container(gap=None):
+        st.markdown(
+            f'<p class="field-label" title="{html.escape(_field_help(feature))}">'
+            f"{html.escape(_visible_label(feature))}</p>",
+            unsafe_allow_html=True,
+        )
+        if spec["type"] == "categorical":
+            st.selectbox(
+                LABELS[feature],
+                category_options(feature),
+                index=None,
+                format_func=lambda label: VALUE_LABELS.get(label, label),
+                key=key,
+                placeholder="",
+                label_visibility="collapsed",
+            )
+            return
+        if feature in YES_NO:
+            st.selectbox(
+                LABELS[feature],
+                ["No", "Sí"],
+                key=key,
+                label_visibility="collapsed",
+            )
+            return
+        rule = FORM_LIMITS[feature]
+        st.number_input(
+            field_label(feature),
+            min_value=rule["min"],
+            max_value=rule["max"],
+            step=rule["step"],
             key=key,
-            placeholder="",
+            label_visibility="collapsed",
         )
-        return
-    if feature in YES_NO:
-        st.selectbox(LABELS[feature], ["No", "Sí"], key=key)
-        return
-    rule = FORM_LIMITS[feature]
-    if feature == "LoanDuration":
-        help_text = "Entre 12 y 120 meses, de 12 en 12. Al hacer clic se selecciona el número para escribir otro."
-    else:
-        help_text = (
-            f"Entre {_limit_text(feature, rule['floor'])} y {_limit_text(feature, rule['max'])}. "
-            "Al hacer clic se selecciona el número para escribir otro."
-        )
-    st.number_input(
-        field_label(feature),
-        min_value=rule["min"],
-        max_value=rule["max"],
-        step=rule["step"],
-        key=key,
-        help=help_text,
-    )
 
 
 def arm_number_inputs() -> None:
@@ -462,7 +489,7 @@ FORM_COLUMNS = 5
 def render_fields(features: list[str]) -> None:
     for start in range(0, len(features), FORM_COLUMNS):
         row = features[start : start + FORM_COLUMNS]
-        columns = st.columns(FORM_COLUMNS)
+        columns = st.columns(FORM_COLUMNS, vertical_alignment="bottom", gap="small")
         for column, feature in zip(columns, row):
             with column:
                 field(feature)
@@ -514,7 +541,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo. Debajo del último bloque de variables hay un infográfico: cómo se escribe, qué se calcula o se trae del archivo, los límites que acepta Evaluar y que la solicitud se guarda al pulsar Evaluar. En estadísticos, los descriptivos se eligen de una lista y se ven en barras. Lo mismo pasa con estado civil, vivienda, destino del crédito y situación laboral. El resultado del formulario es un gráfico: la probabilidad frente al umbral, las cuatro cifras calculadas y las barras de lo que empuja la clase.
+La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo. Debajo del último bloque de variables hay una sección desplegable con el infográfico: cómo se escribe, qué se calcula o se trae del archivo, los límites que acepta Evaluar y que la solicitud se guarda al pulsar Evaluar. En estadísticos, los descriptivos se eligen de una lista y se ven en barras. Lo mismo pasa con estado civil, vivienda, destino del crédito y situación laboral. El resultado del formulario es un gráfico: la probabilidad frente al umbral, las cuatro cifras calculadas y las barras de lo que empuja la clase.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -540,7 +567,7 @@ Cuando comentes un resultado:
 3. Nombra los datos que empujan hacia aprobar y hacia rechazar, como efectos parciales.
 4. Cierra con una limitación concreta: los pesos de clase, que la tasa y el puntaje no entran al modelo, valores fuera del archivo o el hecho de que esto no es una decisión bancaria.
 
-No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cuatro secciones, qué se escribe, qué se calcula y qué se trae del archivo, y que la clave de Groq se escribe en el formulario, debajo de la solicitud. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
+No inventes cifras. No indiques cómo falsear una solicitud ni cómo ocultar información a un prestamista. Sí puedes explicar qué movió esta estimación. Si preguntan por la aplicación, explica las cuatro secciones, que se cambia de sección con el menú de la izquierda, qué se escribe, qué se calcula y qué se trae del archivo, y que la clave de Groq se escribe en el formulario, debajo de la solicitud. Si no hay una solicitud en el contexto y la pregunta es sobre un resultado, pide que primero pulsen Evaluar solicitud.{case_block}"""
 
 
 def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
@@ -647,6 +674,8 @@ def comment_on_result(values: dict, result: dict, flags: list[dict]) -> None:
 def form_guide() -> str:
     """Visual notes under the last block of inputs. Not a paragraph."""
     return """
+    <details class="guide-fold">
+    <summary>Se escribe, se calcula, Evaluar acepta y se guarda</summary>
     <div class="guide" role="group" aria-label="Cómo se llena y se guarda la solicitud">
       <article class="guide-card">
         <p class="guide-kicker">Se escribe</p>
@@ -688,6 +717,7 @@ def form_guide() -> str:
         </div>
       </article>
     </div>
+    </details>
     """
 
 
@@ -1001,22 +1031,51 @@ def inject_css() -> None:
             color: #5c6b7a;
             margin: 0.9rem 0 0.25rem 0;
         }
-        .st-key-solicitud [data-testid="stWidgetLabel"] {
-            min-height: 4.4rem;
+        .st-key-solicitud .field-label {
+            box-sizing: border-box;
+            min-height: 4.8rem;
+            margin: 0;
             display: flex;
             align-items: flex-end;
-            flex-wrap: nowrap;
-            gap: 0.2rem;
+            line-height: 1.25;
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #1a2332;
         }
-        .st-key-solicitud [data-testid="stWidgetLabel"] > span {
-            flex: 1 1 auto;
-            min-width: 0;
+        .st-key-solicitud [data-testid="stWidgetLabel"] { display: none; }
+        .st-key-solicitud [data-testid="stNumberInput"] [data-baseweb="input"],
+        .st-key-solicitud [data-testid="stSelectbox"] [data-baseweb="select"] > div {
+            min-height: 2.75rem;
         }
+        details.guide-fold {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            margin: 0.85rem 0 0.35rem;
+            padding: 0.15rem 0.85rem 0.2rem;
+        }
+        details.guide-fold summary {
+            cursor: pointer;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #1a2332;
+            padding: 0.75rem 0.1rem;
+            list-style: none;
+        }
+        details.guide-fold summary::-webkit-details-marker { display: none; }
+        details.guide-fold summary::before {
+            content: "▸";
+            display: inline-block;
+            width: 1.1rem;
+            color: #1f4e79;
+        }
+        details.guide-fold[open] summary::before { content: "▾"; }
+        details.guide-fold[open] { padding-bottom: 0.85rem; }
         .guide {
             display: grid;
             grid-template-columns: repeat(4, minmax(0, 1fr));
             gap: 0.7rem;
-            margin: 0.9rem 0 0.3rem;
+            margin: 0.2rem 0 0;
         }
         .guide-card {
             background: #f7f9fb;
@@ -2462,12 +2521,11 @@ def main() -> None:
         """
         <div class="brand">
           <strong>Evaluación de crédito</strong>
-          <span>Estudio de una mesa de crédito. Elige una sección en el menú o en la lista.</span>
+          <span>Estudio de una mesa de crédito. Elige una sección en el menú de la izquierda.</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
-    st.selectbox("Sección", SECTIONS, key="nav")
     pages = {
         SECTIONS[0]: page_problem,
         SECTIONS[1]: page_eda,
