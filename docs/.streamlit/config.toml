@@ -3,10 +3,10 @@ toolbarMode = "viewer"
 
 [theme]
 base = "light"
-primaryColor = "#0e6b62"
-backgroundColor = "#f4f1ea"
-secondaryBackgroundColor = "#fffdf9"
-textColor = "#1c2421"
+primaryColor = "#1f4e79"
+backgroundColor = "#f3f5f8"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1a2332"
 font = "sans serif"
 
 [browser]

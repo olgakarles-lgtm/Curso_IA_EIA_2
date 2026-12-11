@@ -12,15 +12,19 @@ https://olgakarles-lgtm.github.io/Curso_IA_EIA_2/
 
 Para publicarla, en el repositorio abre Settings, Pages, elige Deploy from a branch, la rama `main` y la carpeta `/docs`, y guarda. El sitio queda activo en uno o dos minutos.
 
-GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el navegador con [stlite](https://github.com/whitphx/stlite). El modelo se calcula en ese mismo navegador. La clave de Groq se escribe en el panel lateral, se usa solo en la sesión y no queda en el repositorio.
+GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el navegador con [stlite](https://github.com/whitphx/stlite). El modelo se calcula en ese mismo navegador. La clave de Groq se escribe en Analista Groq, se usa solo en la sesión y no queda en el repositorio.
 
 ### Qué hace
 
-- El formulario parte de un perfil real del archivo y se puede editar.
-- La cuota mensual sale de la fórmula de anualidad del dataset, con el monto, la tasa y el plazo.
-- La deuda total sobre ingreso suma esa cuota a las deudas actuales y la divide entre el ingreso mensual.
-- El modelo devuelve la clase y la probabilidad.
-- Si la clave de Groq está conectada, el analista recibe los datos y la predicción, y comenta el alcance de esa probabilidad. También responde preguntas sobre la aplicación y el modelo.
+La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
+
+- Descripción del problema: la respuesta es aprobada o no aprobada, y se explican las variables.
+- Estadísticos y análisis exploratorio: descriptivos, distribución, histogramas, categorías, correlación y una muestra.
+- Desempeño del modelo: ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II.
+- Formulario de evaluación de crédito: parte de un perfil del archivo. La cuota sale de la anualidad del monto, la tasa y el plazo. La clase usa el umbral de la sección de desempeño.
+- Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
+
+La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
 
 ### Modelo
 
