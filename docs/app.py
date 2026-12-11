@@ -223,29 +223,39 @@ MONEY_FEATURES = {
     "MonthlyLoanPayment",
 }
 DURATIONS = list(range(12, 121, 12))
-CAPACITY_FIELDS = ["MonthlyIncome", "AnnualIncome", "MonthlyDebtPayments", "NetWorth"]
-CREDIT_FIELDS = ["LoanAmount", "LoanDuration", "InterestRate", "LoanPurpose"]
-PERSON_FIELDS = [
-    "CreditScore",
-    "LengthOfCreditHistory",
-    "Age",
-    "Experience",
-    "EmploymentStatus",
-    "BankruptcyHistory",
-    "PreviousLoanDefaults",
-    "EducationLevel",
-]
-_SHOWN_FIELDS = set(CAPACITY_FIELDS + CREDIT_FIELDS + PERSON_FIELDS)
-SECONDARY_FIELDS = [
+_RANKED_INPUTS = [
     feature
-    for feature in CARD["features"]
-    if feature not in COMPUTED_FEATURES and feature not in _SHOWN_FIELDS
+    for feature, _coef in sorted(
+        (
+            (feature, abs(float(coef)))
+            for feature, coef in zip(CARD["features"], CARD["model"]["coefficients"])
+            if feature not in COMPUTED_FEATURES
+        ),
+        key=lambda item: item[1],
+        reverse=True,
+    )
 ]
+PRINCIPAL_FIELDS = _RANKED_INPUTS[:10]
+FORM_GROUPS = (
+    ("Capacidad y crédito", ["MonthlyIncome", "NetWorth", "LoanAmount", "InterestRate"]),
+    (
+        "Persona e historial",
+        [
+            "Age",
+            "Experience",
+            "CreditScore",
+            "LengthOfCreditHistory",
+            "BankruptcyHistory",
+            "PreviousLoanDefaults",
+        ],
+    ),
+)
 _grouped = [feature for _, _, features in GROUPS for feature in features]
+_form_fields = [feature for _, features in FORM_GROUPS for feature in features]
 if set(_grouped) != set(CARD["features"]) or set(WHY) != set(CARD["features"]):
     raise RuntimeError("La descripción no cubre todas las variables del modelo.")
-if len(SECONDARY_FIELDS) + len(_SHOWN_FIELDS) + len(COMPUTED_FEATURES) != len(CARD["features"]):
-    raise RuntimeError("El formulario no cubre todas las variables del modelo.")
+if set(_form_fields) != set(PRINCIPAL_FIELDS):
+    raise RuntimeError("El formulario no coincide con las diez variables de mayor coeficiente.")
 
 
 def feature_label(name: str) -> str:
@@ -334,7 +344,11 @@ def apply_profile(name: str) -> None:
 
 
 def read_widget(feature: str):
-    raw = st.session_state[widget_key(feature)]
+    key = widget_key(feature)
+    if key not in st.session_state:
+        profile = CARD["profiles"][st.session_state.get("profile_name", "medio")]
+        st.session_state[key] = _widget_default(feature, profile[feature])
+    raw = st.session_state[key]
     spec = CARD["feature_spec"][feature]
     if spec["type"] == "categorical":
         return str(raw)
@@ -438,7 +452,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
         case_block = "\n\nÚltima solicitud evaluada, en JSON:\n" + json.dumps(case, ensure_ascii=False)
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cinco secciones: descripción del problema, estadísticos, desempeño del modelo, formulario y este analista. Pide los datos de una solicitud, calcula la cuota y la relación deuda/ingreso, y un modelo de regresión logística estima si quedaría aprobada o no.
+La aplicación tiene cinco secciones: descripción del problema, estadísticos, desempeño del modelo, formulario y este analista. El formulario pide solo las diez variables de mayor coeficiente. El resto sale del perfil de partida (valores medios, solicitud que suele aprobarse o que suele rechazarse) y no se muestra. La cuota y la deuda total sobre ingreso se calculan. Un modelo de regresión logística estima si quedaría aprobada o no.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -689,11 +703,147 @@ def inject_css() -> None:
         .matrix td span { color: #5c6b7a; font-size: 0.82rem; }
         .matrix td.hit { background: #f4faf7; }
         .matrix td.error { background: #fdf7f6; }
+        .flow {
+            display: grid;
+            grid-template-columns: 1fr 1.3rem 1fr 1.3rem 1fr 1.3rem 1fr;
+            gap: 0.35rem;
+            align-items: stretch;
+            margin: 0.7rem 0 1rem 0;
+        }
+        .flow-step {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.85rem 0.85rem 0.75rem;
+            animation: rise 0.7s ease both;
+        }
+        .flow-step.s2 { animation-delay: 0.35s; }
+        .flow-step.s3 { animation-delay: 0.7s; }
+        .flow-step.s4 { animation-delay: 1.05s; }
+        .flow-kicker {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 99px;
+            background: #1f4e79;
+            color: #ffffff;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+        .flow-step h3 { margin: 0.45rem 0 0.25rem 0; font-size: 1rem; }
+        .flow-step p { margin: 0; color: #4e5c6b; font-size: 0.9rem; line-height: 1.4; }
+        .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
+        .chips span {
+            background: #eef3f8;
+            color: #1f4e79;
+            border-radius: 99px;
+            padding: 0.12rem 0.45rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .flow-link { display: flex; align-items: center; }
+        .flow-link span {
+            position: relative;
+            display: block;
+            width: 100%;
+            height: 2px;
+            background: #8fb0d0;
+        }
+        .flow-link span::before {
+            content: "";
+            position: absolute;
+            top: -3px;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #1f4e79;
+            animation: travel 1.8s ease-in-out infinite;
+        }
+        .flow-link span::after {
+            content: "";
+            position: absolute;
+            right: -1px;
+            top: -4px;
+            border: 5px solid transparent;
+            border-left-color: #1f4e79;
+        }
+        .meter {
+            position: relative;
+            height: 10px;
+            margin-top: 0.65rem;
+            background: #e6ebf0;
+            border-radius: 99px;
+            overflow: hidden;
+        }
+        .meter i {
+            display: block;
+            height: 100%;
+            width: 22%;
+            background: #1f4e79;
+            border-radius: 99px;
+            animation: fill 8s ease-in-out infinite;
+        }
+        .meter-mark {
+            position: absolute;
+            left: 50%;
+            top: -3px;
+            width: 2px;
+            height: 16px;
+            background: #8d3b32;
+        }
+        .verdict { display: flex; gap: 0.4rem; margin: 0.45rem 0 0.3rem 0 !important; }
+        .verdict .yes, .verdict .no {
+            border-radius: 99px;
+            padding: 0.1rem 0.45rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .verdict .yes { color: #1b6b4a; background: #e7f5ee; animation: show-yes 8s ease-in-out infinite; }
+        .verdict .no { color: #8d3b32; background: #fbeeed; animation: show-no 8s ease-in-out infinite; }
+        @keyframes rise {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes travel {
+            from { left: 0; }
+            to { left: calc(100% - 8px); }
+        }
+        @keyframes travel-down {
+            from { top: 0; }
+            to { top: calc(100% - 8px); }
+        }
+        @keyframes fill {
+            0%, 100% { width: 22%; }
+            45%, 70% { width: 78%; }
+        }
+        @keyframes show-yes {
+            0%, 38%, 78%, 100% { opacity: 0.28; }
+            45%, 70% { opacity: 1; }
+        }
+        @keyframes show-no {
+            0%, 38%, 78%, 100% { opacity: 1; }
+            45%, 70% { opacity: 0.28; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .flow-step, .flow-link span::before, .meter i, .verdict .yes, .verdict .no {
+                animation: none;
+            }
+            .meter i { width: 62%; }
+            .verdict .yes { opacity: 1; }
+            .verdict .no { opacity: 0.28; }
+        }
         @media (max-width: 700px) {
             .block-container { padding-top: 0.6rem; }
             .section-head h2 { font-size: 1.35rem; }
             .cards { grid-template-columns: 1fr; }
             .bar-row { grid-template-columns: 1fr; gap: 0.15rem; }
+            .flow { grid-template-columns: 1fr; }
+            .flow-link { height: 1.15rem; justify-content: center; }
+            .flow-link span { width: 2px; height: 100%; }
+            .flow-link span::before { left: -3px; top: 0; animation: travel-down 1.8s ease-in-out infinite; }
+            .flow-link span::after { right: auto; left: -4px; top: auto; bottom: -1px; border: 5px solid transparent; border-top-color: #1f4e79; }
             [data-testid="stHorizontalBlock"] { flex-direction: column; }
         }
         </style>
@@ -742,12 +892,49 @@ def next_section(name: str, label: str) -> None:
     st.button(label, on_click=go, args=(name,), type="primary")
 
 
+def problem_flow() -> None:
+    st.markdown(
+        """
+        <div class="flow" role="img" aria-label="De la solicitud a la decisión: variables, probabilidad y umbral.">
+          <article class="flow-step s1">
+            <span class="flow-kicker">1</span>
+            <h3>Solicitud</h3>
+            <p>Una persona pide un crédito. Trae ingreso, patrimonio y un historial.</p>
+          </article>
+          <div class="flow-link" aria-hidden="true"><span></span></div>
+          <article class="flow-step s2">
+            <span class="flow-kicker">2</span>
+            <h3>Variables</h3>
+            <p>Esos datos entran juntos. Ninguno decide solo.</p>
+            <div class="chips"><span>Ingreso</span><span>Tasa</span><span>Historial</span></div>
+          </article>
+          <div class="flow-link" aria-hidden="true"><span></span></div>
+          <article class="flow-step s3">
+            <span class="flow-kicker">3</span>
+            <h3>Probabilidad</h3>
+            <p>El modelo las resume en una probabilidad de aprobación.</p>
+            <div class="meter"><span class="meter-mark"></span><i></i></div>
+          </article>
+          <div class="flow-link" aria-hidden="true"><span></span></div>
+          <article class="flow-step s4">
+            <span class="flow-kicker">4</span>
+            <h3>Decisión</h3>
+            <p class="verdict"><span class="yes">Aprobada</span><span class="no">No aprobada</span></p>
+            <p>Si la barra cruza la marca del umbral, la clase es aprobada.</p>
+          </article>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def page_problem() -> None:
     section_heading(
         "Sección 1",
         "Descripción del problema",
         "El estudio estima si una solicitud de crédito, parecida a las del archivo, habría quedado aprobada o rechazada.",
     )
+    problem_flow()
     approved = _percent(CARD["approval_rate"])
     st.markdown(
         f"""
@@ -1096,7 +1283,7 @@ def page_form() -> None:
     section_heading(
         "Sección 4",
         "Formulario de evaluación de crédito",
-        f"La clase usa el umbral de {_percent(threshold)} definido en Desempeño del modelo. La probabilidad no cambia con el umbral; cambia el corte.",
+        f"La clase usa el umbral de {_percent(threshold)} definido en Desempeño del modelo. Se piden las diez variables de mayor coeficiente. El resto queda en el perfil de partida.",
     )
     form_column, result_column = st.columns([1.12, 0.88], gap="large")
     with form_column:
@@ -1115,18 +1302,14 @@ def page_form() -> None:
             snapshot_inputs()
             st.rerun()
         with st.form("solicitud"):
-            st.markdown('<p class="section-label">Capacidad de pago</p>', unsafe_allow_html=True)
-            render_fields(CAPACITY_FIELDS)
-            st.markdown('<p class="section-label">Crédito</p>', unsafe_allow_html=True)
-            render_fields(CREDIT_FIELDS)
+            for title, features in FORM_GROUPS:
+                st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
+                render_fields(features)
             st.caption(
-                "La cuota se calcula con la fórmula de anualidad del archivo, a partir del monto, la tasa y el plazo. "
-                "La deuda total sobre ingreso suma esa cuota a las deudas actuales y la divide entre el ingreso mensual."
+                "La cuota usa el monto y la tasa de aquí, y el plazo del perfil de partida. "
+                "La deuda total sobre ingreso suma esa cuota a las deudas del perfil y la divide entre el ingreso. "
+                "El empleo, los estudios, el destino y el resto no se piden: siguen el perfil elegido arriba."
             )
-            st.markdown('<p class="section-label">Persona e historial</p>', unsafe_allow_html=True)
-            render_fields(PERSON_FIELDS)
-            st.markdown('<p class="section-label">Resto de la solicitud</p>', unsafe_allow_html=True)
-            render_fields(SECONDARY_FIELDS)
             st.caption("Pulsa Evaluar solicitud para guardar estos datos. Si cambias de sección antes, el formulario vuelve a la última evaluación.")
             submitted = st.form_submit_button("Evaluar solicitud", use_container_width=True, type="primary")
         if submitted:

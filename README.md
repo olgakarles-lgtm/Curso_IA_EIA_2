@@ -21,7 +21,7 @@ La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
 - Descripción del problema: la respuesta es aprobada o no aprobada, y se explican las variables.
 - Estadísticos y análisis exploratorio: descriptivos, distribución, histogramas, categorías, correlación y una muestra.
 - Desempeño del modelo: ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II.
-- Formulario de evaluación de crédito: parte de un perfil del archivo. La cuota sale de la anualidad del monto, la tasa y el plazo. La clase usa el umbral de la sección de desempeño.
+- Formulario de evaluación de crédito: pide las diez variables de mayor coeficiente y parte de un perfil del archivo para el resto. La cuota sale de la anualidad del monto, la tasa y el plazo. La clase usa el umbral de la sección de desempeño.
 - Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
