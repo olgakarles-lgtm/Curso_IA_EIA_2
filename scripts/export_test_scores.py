@@ -7,7 +7,6 @@ The split matches scripts/train_model.py: 70/30, stratified, random_state 42.
 from __future__ import annotations
 
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -76,45 +75,41 @@ def stratified_test_indices(y: np.ndarray, train_size: float, random_state: int)
 
 
 def score_test_set(card: dict, frame: pd.DataFrame) -> tuple[list[int], list[float]]:
-    features = card["features"]
-    work = frame[features].copy()
-    for feature in features:
-        spec = card["feature_spec"][feature]
-        if spec["type"] != "categorical":
-            continue
-        mapped = work[feature].astype(str).map(spec["mapping"])
-        missing = int(mapped.isna().sum())
-        if missing:
-            raise SystemExit(f"{feature} tiene {missing} valores fuera del modelo.")
-        work[feature] = mapped
+    from model_runtime import predict
 
+    inputs = card["inputs"]
     target = frame[card["target"]].astype(int).to_numpy()
     test_index = stratified_test_indices(target, train_size=0.7, random_state=42)
-    x_test = work.iloc[test_index]
-    y_test = target[test_index]
-    means = card["scaler"]["mean"]
-    scales = card["scaler"]["scale"]
-    coefficients = card["model"]["coefficients"]
-    intercept = float(card["model"]["intercept"])
-    matrix = x_test[features].to_numpy(dtype=float)
+    labels = []
     probabilities = []
-    for row in matrix:
-        logit = intercept
-        for value, mean, scale, coefficient in zip(row, means, scales, coefficients):
-            denominator = scale if scale else 1.0
-            logit += float(coefficient) * ((float(value) - mean) / denominator)
-        if logit >= 0:
-            probability = 1.0 / (1.0 + math.exp(-logit))
-        else:
-            exponential = math.exp(logit)
-            probability = exponential / (1.0 + exponential)
-        probabilities.append(probability)
-    return [int(value) for value in y_test], probabilities
+    for index in test_index:
+        record = frame.iloc[int(index)]
+        values = {}
+        for feature in inputs:
+            spec = card["feature_spec"][feature]
+            raw = record[feature]
+            values[feature] = str(raw) if spec["type"] == "categorical" else float(raw)
+        scored = predict(card, values, threshold=0.5)
+        labels.append(int(record[card["target"]]))
+        probabilities.append(float(scored["p_approved"]))
+    return labels, probabilities
+
+
+def load_loans() -> pd.DataFrame:
+    frame = pd.read_csv(DATA)
+    needed = set(load_card(CARD_PATH)["inputs"])
+    if needed.issubset(frame.columns):
+        return frame
+    import io
+    import subprocess
+
+    raw = subprocess.check_output(["git", "show", "HEAD:data/Loan.csv"], cwd=ROOT)
+    return pd.read_csv(io.BytesIO(raw))
 
 
 def main() -> None:
     card = load_card(CARD_PATH)
-    frame = pd.read_csv(DATA)
+    frame = load_loans()
     labels, probabilities = score_test_set(card, frame)
     report = evaluate_threshold(labels, probabilities, 0.5)
     expected = card["confusion_matrix"]["counts"]

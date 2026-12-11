@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data" / "Loan.csv"
 OUT = ROOT / "docs" / "eda_summary.json"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from selected_features import DIAGRAM, PREDICTORS, TARGET  # noqa: E402
+from selected_features import CATEGORICAL, DIAGRAM, NUMERIC, TARGET  # noqa: E402
 
 HISTOGRAM_BINS = 12
 SAMPLE_PER_CLASS = 6
@@ -68,8 +68,8 @@ def category_rows(frame: pd.DataFrame, column: str) -> list[dict]:
 
 def main() -> None:
     frame = load_frame()
-    categorical: list[str] = []
-    numeric = [feature for feature in PREDICTORS if feature in frame.columns]
+    categorical = [feature for feature in CATEGORICAL if feature in frame.columns]
+    numeric = [feature for feature in NUMERIC if feature in frame.columns]
     target = frame[TARGET].astype(int)
     approved = int(target.sum())
     denied = int((target == 0).sum())
@@ -111,6 +111,14 @@ def main() -> None:
         "numeric": stats,
         "categorical": {column: category_rows(frame, column) for column in categorical},
         "histograms": {feature: histogram(frame[feature]) for feature in numeric},
+        "binary": {
+            feature: [
+                {"label": "No", "count": int((frame[feature] == 0).sum())},
+                {"label": "Sí", "count": int((frame[feature] == 1).sum())},
+            ]
+            for feature in numeric
+            if frame[feature].nunique() <= 2
+        },
         "correlation": {"features": labels, "matrix": matrix},
         "strongest_with_approval": [
             {"feature": feature, "correlation": round(float(correlated.loc[feature, "LoanApproved"]), 3)}

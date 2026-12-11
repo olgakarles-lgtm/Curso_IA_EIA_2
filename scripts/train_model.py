@@ -1,9 +1,9 @@
-"""Train the classifiers on the 12 predictors of the correlation diagram.
+"""Compare extra classifiers. This does not publish the browser model.
 
-LoanApproved is the thirteenth name on that diagram and stays the target.
-The browser card used by the app is written by scripts/fit_reduced_model.py,
-which only needs scikit-learn. This script also fits the other classifiers
-and needs imbalanced-learn and xgboost.
+The card, the ROC curve and the test scores used by the app are written by
+scripts/fit_reduced_model.py, on the independent inputs only. Running this
+file calls that script. The older multi-model routine stays as
+train_comparisons and is not the published model.
 
 
 The notebook fits LogisticRegression on this file, then lists ten more
@@ -105,7 +105,7 @@ def load_loans() -> pd.DataFrame:
     return pd.read_csv(io.BytesIO(raw))
 
 
-def main() -> None:
+def train_comparisons() -> None:
     df = load_loans()
     y = df[TARGET].astype(int)
     features = list(PREDICTORS)
@@ -289,6 +289,12 @@ def main() -> None:
     print(f"Escrito {OUT}")
     print(f"Escrito {SCORES}")
     print(json.dumps(leaderboard, indent=2, ensure_ascii=False))
+
+
+def main() -> None:
+    from fit_reduced_model import main as fit_main
+
+    fit_main()
 
 
 if __name__ == "__main__":

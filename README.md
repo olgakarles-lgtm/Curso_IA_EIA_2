@@ -18,19 +18,19 @@ GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el 
 
 La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
 
-- Descripción del problema: capítulos desplegables sobre las trece variables del diagrama. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
-- Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable del diagrama a la vez, descriptivos de las doce predictoras y la correlación. La curva ROC no está en esta sección.
-- Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de esas variables.
-- Formulario de evaluación de crédito: pide las doce predictoras del diagrama, empieza en cero y muestra la unidad en cada título. Evaluar rechaza valores fuera de un rango realista. La decimotercera variable es la respuesta. La clase usa el umbral de la sección de desempeño.
+- Descripción del problema: capítulos desplegables sobre las variables que la persona escribe, las que se calculan y las que se traen de créditos parecidos. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
+- Estadísticos y análisis exploratorio: una lista para ver la distribución de una variable a la vez, descriptivos de las numéricas, tasas de aprobación por categoría y la correlación. La curva ROC no está en esta sección.
+- Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de las variables independientes.
+- Formulario de evaluación de crédito: pide solo lo que la persona escribe. Los números empiezan en 0 y, al hacer clic, se pueden reemplazar sin borrarlos. El ingreso mensual y la deuda sobre ingreso se calculan. La tasa y el puntaje salen de créditos parecidos. La clase usa el umbral de la sección de desempeño.
 - Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
 
 La clave también puede ir en la variable `GROQ_API_KEY` o en `.streamlit/secrets.toml`.
 
 ### Modelo
 
-Regresión logística entrenada solo con las doce predictoras del diagrama de correlación. `LoanApproved` es la decimotercera variable de ese diagrama y es la respuesta. En la prueba de 6.000 solicitudes el ROC-AUC queda en 0,977.
+Regresión logística con las variables independientes que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). `LoanApproved` es la respuesta. En la prueba de 6.000 solicitudes el ROC-AUC queda en 0,970, la exactitud en 90,2 % y el F1 ponderado en 0,905. En el umbral 0,5 la matriz es 4.122 verdaderos negativos, 444 errores de tipo I, 145 errores de tipo II y 1.289 verdaderos positivos.
 
-No se usa `RiskScore`: por sí solo separa las clases y está construido con la decisión. `ApplicationDate` tampoco entra. El resto de columnas del archivo queda fuera porque no está en el diagrama.
+El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa y el puntaje se copian de créditos parecidos y no entran al modelo. Tampoco entra la experiencia, porque se mueve casi igual que la edad. No se usa `RiskScore`: por sí solo separa las clases y está construido con la decisión. `ApplicationDate` tampoco entra.
 
 El detalle y los coeficientes están en `docs/model_card.json`. Para repetir el entrenamiento de este modelo:
 

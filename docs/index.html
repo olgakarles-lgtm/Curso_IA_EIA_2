@@ -27,8 +27,27 @@
     </div>
     <script type="module">
       import { mount } from "https://cdn.jsdelivr.net/npm/@stlite/browser@1.14.0/build/stlite.js";
-      const assetVersion = "20261211-formulario";
+      const assetVersion = "20261211-independientes";
       const asset = (path) => `./${path}?v=${assetVersion}`;
+      function armSelect(doc) {
+        if (!doc || !doc.querySelectorAll) return;
+        doc.querySelectorAll('[data-testid="stNumberInput"] input, input[type="number"]').forEach((el) => {
+          if (el.dataset.selectOnFocus === "1") return;
+          el.dataset.selectOnFocus = "1";
+          const selectAll = () => { try { el.select(); } catch (err) {} };
+          el.addEventListener("focus", selectAll);
+          el.addEventListener("mouseup", (event) => { event.preventDefault(); selectAll(); });
+        });
+      }
+      function scan(doc) {
+        armSelect(doc);
+        doc.querySelectorAll("iframe").forEach((frame) => {
+          try { if (frame.contentDocument) scan(frame.contentDocument); } catch (err) {}
+        });
+      }
+      const watchNumbers = () => scan(document);
+      new MutationObserver(watchNumbers).observe(document.documentElement, { childList: true, subtree: true });
+      setInterval(watchNumbers, 1000);
       mount(
         {
           entrypoint: "app.py",
@@ -40,6 +59,7 @@
             "model_card.json": { url: asset("model_card.json") },
             "test_scores.json": { url: asset("test_scores.json") },
             "eda_summary.json": { url: asset("eda_summary.json") },
+            "similar_loans.json": { url: asset("similar_loans.json") },
             ".streamlit/config.toml": { url: asset(".streamlit/config.toml") },
           },
           streamlitConfig: {

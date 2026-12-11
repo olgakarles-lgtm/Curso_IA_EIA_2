@@ -8,6 +8,8 @@ from pathlib import Path
 
 CARD_PATH = Path(__file__).with_name("model_card.json")
 SCORES_PATH = Path(__file__).with_name("test_scores.json")
+SIMILAR_PATH = Path(__file__).with_name("similar_loans.json")
+_SIMILAR_CACHE: dict | None = None
 
 COMPUTED_FEATURES = ("MonthlyLoanPayment", "TotalDebtToIncomeRatio")
 PERCENT_FEATURES = (
@@ -27,6 +29,99 @@ def load_test_scores(path: Path | None = None) -> tuple[list[int], list[float]]:
     """Labels and approval probabilities on the held-out 6,000 applications."""
     payload = json.loads((path or SCORES_PATH).read_text(encoding="utf-8"))
     return [int(value) for value in payload["y"]], [float(value) for value in payload["p"]]
+
+
+def load_similar(path: Path | None = None) -> dict:
+    """Reference loans used to copy interest rate and credit score."""
+    global _SIMILAR_CACHE
+    if path is None and _SIMILAR_CACHE is not None:
+        return _SIMILAR_CACHE
+    table = json.loads((path or SIMILAR_PATH).read_text(encoding="utf-8"))
+    if path is None:
+        _SIMILAR_CACHE = table
+    return table
+
+
+def monthly_income(annual_income: float) -> float:
+    """Ingreso mensual = ingreso anual / 12."""
+    return float(annual_income) / 12.0
+
+
+def debt_to_income(monthly_debt: float, income: float) -> float | None:
+    """Deuda actual sobre ingreso = deudas mensuales / ingreso mensual."""
+    income = float(income)
+    if income <= 0:
+        return None
+    return float(monthly_debt) / income
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    count = len(ordered)
+    if count == 0:
+        raise ValueError("No hay créditos de referencia.")
+    middle = count // 2
+    if count % 2:
+        return float(ordered[middle])
+    return (float(ordered[middle - 1]) + float(ordered[middle])) / 2.0
+
+
+def lookup_similar(values: dict, table: dict | None = None) -> dict:
+    """Median interest rate and credit score of the nearest reference loans.
+
+    Distance is standardized Euclidean on the numeric inputs, plus one unit
+    for each categorical value that does not match.
+    """
+    table = table or load_similar()
+    numeric = table["numeric"]
+    categorical = table["categorical"]
+    means = table["mean"]
+    scales = table["scale"]
+    query_numeric = []
+    for name, mean, scale in zip(numeric, means, scales):
+        denominator = scale if scale else 1.0
+        query_numeric.append((float(values[name]) - mean) / denominator)
+    query_categorical = [str(values[name]) for name in categorical]
+    numeric_count = len(numeric)
+    category_count = len(categorical)
+    nearest: list[tuple[float, float, float]] = []
+    limit = int(table["k"])
+    for row in table["rows"]:
+        distance = 0.0
+        for query, raw, mean, scale in zip(query_numeric, row, means, scales):
+            denominator = scale if scale else 1.0
+            gap = query - ((float(raw) - mean) / denominator)
+            distance += gap * gap
+        for offset, query in enumerate(query_categorical):
+            if query != row[numeric_count + offset]:
+                distance += 1.0
+        rate = float(row[numeric_count + category_count])
+        score = float(row[numeric_count + category_count + 1])
+        nearest.append((distance, rate, score))
+    nearest.sort(key=lambda item: item[0])
+    chosen = nearest[:limit]
+    return {
+        "interest_rate": _median([item[1] for item in chosen]),
+        "credit_score": int(round(_median([item[2] for item in chosen]))),
+        "k": len(chosen),
+        "n_reference": int(table["n_reference"]),
+        "n_source": int(table["n_source"]),
+    }
+
+
+def derived_fields(values: dict, table: dict | None = None) -> dict:
+    """Fields the form shows and does not ask for."""
+    income = monthly_income(values["AnnualIncome"])
+    looked = lookup_similar(values, table)
+    return {
+        "MonthlyIncome": income,
+        "DebtToIncomeRatio": debt_to_income(values["MonthlyDebtPayments"], income),
+        "InterestRate": looked["interest_rate"],
+        "CreditScore": looked["credit_score"],
+        "lookup_k": looked["k"],
+        "lookup_n": looked["n_reference"],
+        "lookup_source": looked["n_source"],
+    }
 
 
 def monthly_payment(principal: float, annual_rate: float, months: int) -> float:
@@ -56,43 +151,50 @@ def _sigmoid(logit: float) -> float:
     return exponential / (1.0 + exponential)
 
 
-def predict(card: dict, values: dict, threshold: float | None = None) -> dict:
-    """Score one application. `values` uses the raw units of Loan.csv."""
-    features = card["features"]
-    missing = [feature for feature in features if feature not in values]
+def _design_row(card: dict, values: dict) -> list[float]:
+    """Numeric inputs, then a 0/1 indicator for each non-reference category."""
+    missing = [feature for feature in card["inputs"] if feature not in values]
     if missing:
         raise KeyError("Faltan datos: " + ", ".join(missing))
-
     encoded = []
-    for feature in features:
-        spec = card["feature_spec"][feature]
-        raw = values[feature]
-        if spec["type"] == "categorical":
-            label = str(raw)
-            if label not in spec["mapping"]:
-                raise ValueError(f"Valor no reconocido en {feature}: {label}")
-            encoded.append(float(spec["mapping"][label]))
+    for feature in card["features"]:
+        if "=" in feature:
+            column, level = feature.split("=", 1)
+            label = str(values[column])
+            classes = card["feature_spec"][column]["classes"]
+            if label not in classes:
+                raise ValueError(f"Valor no reconocido en {column}: {label}")
+            encoded.append(1.0 if label == level else 0.0)
         else:
-            encoded.append(float(raw))
+            encoded.append(float(values[feature]))
+    return encoded
 
+
+def predict(card: dict, values: dict, threshold: float | None = None) -> dict:
+    """Score one application. `values` uses the raw units of Loan.csv.
+
+    Categorical inputs stay as labels. Indicators are built here. Calculated
+    and looked-up fields are not model inputs.
+    """
+    encoded = _design_row(card, values)
     scaled = []
     for raw_value, mean, scale in zip(encoded, card["scaler"]["mean"], card["scaler"]["scale"]):
         denominator = scale if scale else 1.0
         scaled.append((raw_value - mean) / denominator)
 
+    features = card["features"]
     coefficients = card["model"]["coefficients"]
     logit = float(card["model"]["intercept"])
-    contributions = []
-    for feature, coefficient, z_value, raw_value in zip(features, coefficients, scaled, [values[f] for f in features]):
+    by_input: dict[str, float] = {}
+    for feature, coefficient, z_value in zip(features, coefficients, scaled):
         effect = float(coefficient) * z_value
         logit += effect
-        contributions.append(
-            {
-                "feature": feature,
-                "contribution": effect,
-                "value": raw_value,
-            }
-        )
+        origin = feature.split("=", 1)[0]
+        by_input[origin] = by_input.get(origin, 0.0) + effect
+    contributions = [
+        {"feature": feature, "contribution": by_input[feature], "value": values[feature]}
+        for feature in card["inputs"]
+    ]
 
     probability = _sigmoid(logit)
     if threshold is None:
@@ -180,8 +282,8 @@ def evaluate_threshold(labels: list[int], probabilities: list[float], threshold:
 def outside_training_range(card: dict, values: dict) -> list[dict]:
     flags = []
     for feature, raw_value in values.items():
-        spec = card["feature_spec"][feature]
-        if spec["type"] != "numeric":
+        spec = card["feature_spec"].get(feature)
+        if spec is None or spec["type"] != "numeric":
             continue
         value = float(raw_value)
         if value < spec["min"] or value > spec["max"]:
@@ -197,29 +299,21 @@ def outside_training_range(card: dict, values: dict) -> list[dict]:
 
 
 if __name__ == "__main__":
-    import csv
+    if monthly_income(12_000) != 1_000:
+        raise SystemExit("El ingreso mensual no es el anual dividido entre 12.")
+    if debt_to_income(100, 1_000) != 0.1 or debt_to_income(100, 0) is not None:
+        raise SystemExit("La deuda sobre ingreso no usa deudas mensuales / ingreso mensual.")
 
     card = load_card()
-    data_path = Path(__file__).resolve().parents[1] / "data" / "Loan.csv"
-    with data_path.open(newline="", encoding="utf-8") as handle:
-        row = next(csv.DictReader(handle))
-    payment = monthly_payment(float(row["LoanAmount"]), float(row["InterestRate"]), int(float(row["LoanDuration"])))
-    gap = abs(payment - float(row["MonthlyLoanPayment"]))
-    ratio = total_debt_ratio(float(row["MonthlyDebtPayments"]), payment, float(row["MonthlyIncome"]))
-    ratio_gap = abs(ratio - float(row["TotalDebtToIncomeRatio"]))
-    if gap > 1e-6 or ratio_gap > 1e-6:
-        raise SystemExit(f"Formula mismatch payment={gap} ratio={ratio_gap}")
-
-    values = {}
-    for feature in card["features"]:
-        spec = card["feature_spec"][feature]
-        raw = row[feature]
-        values[feature] = raw if spec["type"] == "categorical" else float(raw)
-    result = predict(card, values)
-    print(f"row0 label={result['label']} p_approved={result['p_approved']:.4f}")
     for name in ("medio", "aprobada", "rechazada"):
-        scored = predict(card, card["profiles"][name])
-        print(f"{name}: {scored['label']} p={scored['p_approved']:.3f}")
+        profile = card["profiles"][name]
+        scored = predict(card, profile)
+        derived = derived_fields(profile)
+        print(
+            f"{name}: {scored['label']} p={scored['p_approved']:.3f} "
+            f"mensual={derived['MonthlyIncome']:.0f} tasa={derived['InterestRate']:.3f} "
+            f"puntaje={derived['CreditScore']}"
+        )
     if SCORES_PATH.exists():
         labels, probabilities = load_test_scores()
         report = evaluate_threshold(labels, probabilities, 0.5)
