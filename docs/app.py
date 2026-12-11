@@ -514,7 +514,7 @@ def system_prompt(case: dict | None, threshold: float) -> str:
     asked = len(CARD["inputs"])
     return f"""Eres el analista de esta aplicación de estudio. Respondes en español, con frases cortas y un tono profesional. No eres un banco y no concedes créditos.
 
-La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo. Debajo del último bloque de variables hay un infográfico: cómo se escribe, qué se calcula o se trae del archivo, los límites que acepta Evaluar y que la solicitud se guarda al pulsar Evaluar.
+La aplicación tiene cuatro secciones: descripción del problema, estadísticos, desempeño del modelo y el formulario. Tú estás en el formulario, debajo de la solicitud. El formulario pide {asked} variables que la persona puede escribir: numéricas y categóricas (estado civil, estudios, situación laboral, vivienda y destino del crédito). El ingreso mensual se calcula como ingreso anual / 12. La deuda actual sobre ingreso se calcula como deudas mensuales / ingreso mensual. La tasa de interés y el puntaje de crédito se copian de créditos parecidos del archivo. Esas cuatro no se piden y no entran al modelo. La respuesta, aprobada o no aprobada, la calcula el modelo y queda debajo del formulario. Un perfil de partida rellena las variables. En cero, los números quedan en 0, las respuestas sí/no en No y las categorías en blanco. Los otros perfiles rellenan con casos del archivo. Debajo del último bloque de variables hay un infográfico: cómo se escribe, qué se calcula o se trae del archivo, los límites que acepta Evaluar y que la solicitud se guarda al pulsar Evaluar. En estadísticos, los descriptivos se eligen de una lista y se ven en barras. Lo mismo pasa con estado civil, vivienda, destino del crédito y situación laboral. El resultado del formulario es un gráfico: la probabilidad frente al umbral, las cuatro cifras calculadas y las barras de lo que empuja la clase.
 
 Hechos del modelo:
 - Nombre: {CARD["model_name"]}.
@@ -585,21 +585,19 @@ def case_for_agent(values: dict, result: dict, flags: list[dict]) -> dict:
     }
 
 
-def local_reading(result: dict) -> str:
-    threshold = float(result["threshold"])
-    distance = abs(result["p_approved"] - threshold)
+def _margin_label(probability: float, threshold: float) -> str:
+    distance = abs(probability - threshold)
     if distance < 0.08:
-        reach = "queda junto al umbral. Un cambio moderado en el ingreso, el monto o los estudios puede cambiar la clase."
-    elif distance < 0.2:
-        reach = "se separa del umbral, sin ser un extremo. La clase es la más probable dentro del modelo, con margen moderado."
-    else:
-        reach = "queda lejos del umbral. Dentro de este modelo, cambios pequeños no alteran la clase."
-    probability = _percent(result["p_class"]).replace(" %", "")
-    return (
-        f"La clase predicha es {result['label']}, con {probability} % de probabilidad asignada a esa clase. "
-        f"La probabilidad de aprobación es {_percent(result['p_approved'])} y el umbral elegido es {_percent(threshold)}. "
-        f"Esa probabilidad {reach}"
-    )
+        return "Junto al umbral"
+    if distance < 0.2:
+        return "Margen moderado"
+    return "Lejos del umbral"
+
+
+def _band(value: float, high: float) -> int:
+    if high <= 0:
+        return 0
+    return max(0, min(100, round(100 * float(value) / float(high))))
 
 
 def connect(api_key: str) -> None:
@@ -699,61 +697,98 @@ def _stat_width(value: float, peak: float) -> int:
     return max(2, round(100 * float(value) / float(peak)))
 
 
-def html_descriptive() -> str:
-    """One bar chart per numeric input. Each chart uses that variable's own scale."""
-    cards = []
-    for item in EDA["numeric"]:
-        feature = item["feature"]
-        if feature not in set(CARD["numeric_inputs"]):
-            continue
-        title = html.escape(LABELS[feature])
-        if feature in YES_NO:
-            rows = EDA["binary"][feature]
-            peak = max(row["count"] for row in rows) or 1
-            bars = []
-            for row in rows:
-                kind = "s-yes" if row["label"] == "Sí" else "s-no"
-                width = _stat_width(row["count"], peak)
-                bars.append(
-                    '<div class="stat-row">'
-                    f'<span class="stat-name">{html.escape(row["label"])}</span>'
-                    f'<span class="stat-track"><span class="stat-fill {kind}" style="width:{width}%"></span></span>'
-                    f'<span class="stat-num">{html.escape(_count(row["count"]))}</span>'
-                    "</div>"
-                )
-            cards.append(
-                f'<article class="stat-card"><h3>{title}</h3><p class="stat-tag">Conteo</p>{"".join(bars)}</article>'
-            )
-            continue
-        stats = (
-            ("Mínimo", item["min"], "s-min"),
-            ("Mediana", item["p50"], "s-mid"),
-            ("Media", item["mean"], "s-mean"),
-            ("Máximo", item["max"], "s-max"),
-            ("Desviación", item["std"], "s-std"),
-        )
-        peak = max(float(value) for _, value, _ in stats) or 1
+def html_descriptive(feature: str) -> str:
+    """Bar chart of one numeric input, on that variable's own scale."""
+    item = next(row for row in EDA["numeric"] if row["feature"] == feature)
+    title = html.escape(LABELS[feature])
+    if feature in YES_NO:
+        rows = EDA["binary"][feature]
+        peak = max(row["count"] for row in rows) or 1
         bars = []
-        for name, value, kind in stats:
-            shown = _tick(feature, value) if name == "Desviación" else display_value(feature, value)
-            width = _stat_width(float(value), peak)
+        for row in rows:
+            kind = "s-yes" if row["label"] == "Sí" else "s-no"
+            width = _stat_width(row["count"], peak)
             bars.append(
                 '<div class="stat-row">'
-                f'<span class="stat-name">{name}</span>'
+                f'<span class="stat-name">{html.escape(row["label"])}</span>'
                 f'<span class="stat-track"><span class="stat-fill {kind}" style="width:{width}%"></span></span>'
-                f'<span class="stat-num">{html.escape(shown)}</span>'
+                f'<span class="stat-num">{html.escape(_count(row["count"]))}</span>'
                 "</div>"
             )
-        cards.append(f'<article class="stat-card"><h3>{title}</h3>{"".join(bars)}</article>')
+        card = f'<article class="stat-card"><h3>{title}</h3><p class="stat-tag">Conteo</p>{"".join(bars)}</article>'
+        legend = '<div class="stat-legend"><span class="s-no">No</span><span class="s-yes">Sí</span></div>'
+        return f'<div class="stat-board">{legend}{card}</div>'
+    stats = (
+        ("Mínimo", item["min"], "s-min"),
+        ("Mediana", item["p50"], "s-mid"),
+        ("Media", item["mean"], "s-mean"),
+        ("Máximo", item["max"], "s-max"),
+        ("Desviación", item["std"], "s-std"),
+    )
+    peak = max(float(value) for _, value, _ in stats) or 1
+    bars = []
+    for name, value, kind in stats:
+        shown = _tick(feature, value) if name == "Desviación" else display_value(feature, value)
+        width = _stat_width(float(value), peak)
+        bars.append(
+            '<div class="stat-row">'
+            f'<span class="stat-name">{name}</span>'
+            f'<span class="stat-track"><span class="stat-fill {kind}" style="width:{width}%"></span></span>'
+            f'<span class="stat-num">{html.escape(shown)}</span>'
+            "</div>"
+        )
     legend = (
         '<div class="stat-legend">'
         '<span class="s-min">Mínimo</span><span class="s-mid">Mediana</span>'
         '<span class="s-mean">Media</span><span class="s-max">Máximo</span>'
         '<span class="s-std">Desviación</span>'
-        "<em>Cada variable usa su propia escala. En sí/no, la barra es el conteo.</em>"
+        "<em>La escala es la de esta variable.</em>"
         "</div>"
     )
-    return f'<div class="stat-board">{legend}<div class="stat-grid">{"".join(cards)}</div></div>'
+    return f'<div class="stat-board">{legend}<article class="stat-card"><h3>{title}</h3>{"".join(bars)}</article></div>'
+
+
+CATEGORY_CHARTS = (
+    "MaritalStatus",
+    "HomeOwnershipStatus",
+    "LoanPurpose",
+    "EmploymentStatus",
+)
+
+
+def html_category_chart(feature: str) -> str:
+    """Count bars and approval bars for one categorical variable."""
+    items = EDA["categorical"][feature]
+    peak = max(int(item["count"]) for item in items) or 1
+    blocks = []
+    for item in items:
+        name = html.escape(VALUE_LABELS.get(item["value"], item["value"]))
+        count = int(item["count"])
+        rate = float(item["approval_rate"])
+        count_w = _stat_width(count, peak)
+        rate_w = 0 if rate <= 0 else max(2, round(rate * 100))
+        blocks.append(
+            '<div class="cat-level">'
+            f"<h4>{name}</h4>"
+            '<div class="stat-row">'
+            '<span class="stat-name">Solicitudes</span>'
+            f'<span class="stat-track"><span class="stat-fill s-no" style="width:{count_w}%"></span></span>'
+            f'<span class="stat-num">{html.escape(_count(count))}</span>'
+            "</div>"
+            '<div class="stat-row">'
+            '<span class="stat-name">Aprobación</span>'
+            f'<span class="stat-track"><span class="stat-fill s-mean" style="width:{rate_w}%"></span></span>'
+            f'<span class="stat-num">{html.escape(_percent(rate))}</span>'
+            "</div>"
+            "</div>"
+        )
+    legend = (
+        '<div class="stat-legend">'
+        '<span class="s-no">Solicitudes, escala de esta variable</span>'
+        '<span class="s-mean">Aprobación, de 0 a 100 %</span>'
+        "</div>"
+    )
+    return f'<div class="stat-board">{legend}<article class="stat-card">{"".join(blocks)}</article></div>'
 
 
 def html_bars(rows: list[tuple[str, float, str]]) -> str:
@@ -1117,8 +1152,72 @@ def inject_css() -> None:
         .stat-fill.s-mean, .stat-legend .s-mean::before { background: #1f4e79; }
         .stat-fill.s-max, .stat-legend .s-max::before { background: #0f2744; }
         .stat-fill.s-std, .stat-legend .s-std::before { background: #c2410c; }
-        .stat-fill.s-no { background: #94a3b8; }
-        .stat-fill.s-yes { background: #1f4e79; }
+        .stat-fill.s-no, .stat-legend .s-no::before { background: #94a3b8; }
+        .stat-fill.s-yes, .stat-legend .s-yes::before { background: #1f4e79; }
+        .cat-level { margin: 0.35rem 0 0.7rem; }
+        .cat-level h4 { margin: 0 0 0.2rem; font-size: 0.95rem; color: #1a2332; }
+        .outcome {
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 1rem 1.1rem 0.9rem;
+            background: #ffffff;
+            margin-bottom: 0.8rem;
+        }
+        .outcome.ok { border-color: #047857; }
+        .outcome.no { border-color: #b91c1c; }
+        .outcome h2 { margin: 0.1rem 0 0.55rem; font-size: 1.8rem; color: #1a2332; }
+        .outcome.ok h2 { color: #047857; }
+        .outcome.no h2 { color: #b91c1c; }
+        .gauge-track { position: relative; height: 1.15rem; background: #e6ebf0; border-radius: 99px; }
+        .gauge-fill { display: block; height: 100%; border-radius: 99px; background: #1f4e79; }
+        .outcome.ok .gauge-fill { background: #047857; }
+        .outcome.no .gauge-fill { background: #b91c1c; }
+        .gauge-cut {
+            position: absolute;
+            top: -4px;
+            width: 3px;
+            height: calc(100% + 8px);
+            background: #1a2332;
+            transform: translateX(-1px);
+        }
+        .gauge-scale { display: flex; justify-content: space-between; margin-top: 0.28rem; color: #5c6b7a; font-size: 0.75rem; }
+        .outcome-margin {
+            display: inline-block;
+            margin: 0.55rem 0 0;
+            padding: 0.18rem 0.55rem;
+            border-radius: 99px;
+            background: #eef3f8;
+            color: #1f4e79;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+        .outcome-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.55rem; margin: 0.85rem 0 0.4rem; }
+        .outcome-tiles article { background: #f7f9fb; border-radius: 12px; padding: 0.55rem 0.65rem 0.65rem; }
+        .outcome-tiles span {
+            display: block;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #5c6b7a;
+        }
+        .outcome-tiles strong { display: block; margin: 0.15rem 0 0.35rem; color: #1a2332; font-size: 1.05rem; }
+        .outcome-tiles i { display: block; height: 0.45rem; border-radius: 99px; background: #1f4e79; }
+        .outcome-kicker { margin: 0.7rem 0 0.35rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #1f4e79; }
+        .diverge-row { display: grid; grid-template-columns: minmax(7rem, 12rem) 1fr auto; gap: 0.45rem; align-items: center; margin: 0.28rem 0; }
+        .diverge { display: grid; grid-template-columns: 1fr 3px 1fr; align-items: center; height: 0.7rem; }
+        .diverge .axis { background: #1a2332; height: 0.95rem; }
+        .neg-side, .pos-side { display: flex; height: 0.58rem; }
+        .neg-side { justify-content: flex-end; }
+        .neg-side i, .pos-side i { display: block; height: 100%; border-radius: 99px; }
+        .neg-side i { background: #b91c1c; }
+        .pos-side i { background: #047857; }
+        .effect-name { color: #1a2332; font-size: 0.82rem; }
+        .effect-value { color: #33404d; font-size: 0.78rem; text-align: right; }
+        .stat-legend .swatch-yes::before { background: #047857; }
+        .stat-legend .swatch-no::before { background: #b91c1c; }
+        .outcome-flags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.7rem; }
+        .outcome-flags span { background: #fbeeed; color: #8d3b32; border-radius: 99px; padding: 0.15rem 0.5rem; font-size: 0.75rem; font-weight: 700; }
         .bars { display: flex; flex-direction: column; gap: 0.45rem; margin: 0.4rem 0 0.8rem 0; }
         .bar-row { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr auto; gap: 0.55rem; align-items: center; }
         .bar-name, .bar-num { color: #1a2332; font-size: 0.92rem; }
@@ -1431,8 +1530,8 @@ def inject_css() -> None:
             .section-head.large h2 { font-size: 1.7rem; }
             .story article { flex-basis: 82vw; }
             details.chapter summary { font-size: 1.25rem; }
-            .cards, .guide, .stat-grid { grid-template-columns: 1fr; }
-            .bar-row, .stat-row { grid-template-columns: 1fr; gap: 0.15rem; }
+            .cards, .guide, .stat-grid, .outcome-tiles { grid-template-columns: 1fr; }
+            .bar-row, .stat-row, .diverge-row { grid-template-columns: 1fr; gap: 0.15rem; }
             .st-key-solicitud [data-testid="stColumn"]:not(:has([data-testid="stNumberInput"], [data-testid="stSelectbox"])) {
                 display: none;
             }
@@ -1891,25 +1990,28 @@ def page_eda() -> None:
     render_distribution(selected)
 
     st.markdown('<p class="section-label">Estadísticos descriptivos</p>', unsafe_allow_html=True)
-    st.markdown(html_descriptive(), unsafe_allow_html=True)
+    descriptive_features = [
+        row["feature"] for row in EDA["numeric"] if row["feature"] in set(CARD["numeric_inputs"])
+    ]
+    chosen_descriptive = st.selectbox(
+        "Elige la variable",
+        descriptive_features,
+        index=descriptive_features.index("AnnualIncome"),
+        format_func=feature_label,
+        key="eda_descriptive",
+        help="Se muestra el gráfico de mínimo, mediana, media, máximo y desviación de esa variable.",
+    )
+    st.markdown(html_descriptive(chosen_descriptive), unsafe_allow_html=True)
 
     st.markdown('<p class="section-label">Categorías</p>', unsafe_allow_html=True)
-    st.markdown(
-        "Estado civil, estudios, situación laboral, vivienda y destino del crédito. "
-        "La aprobación es la proporción de solicitudes de esa categoría que quedaron aprobadas."
+    chosen_category = st.selectbox(
+        "Elige la categoría",
+        CATEGORY_CHARTS,
+        format_func=feature_label,
+        key="eda_category",
+        help="Barras de solicitudes y de aprobación para estado civil, vivienda, destino o situación laboral.",
     )
-    category_rows = []
-    for feature in CARD["categorical_inputs"]:
-        for item in EDA["categorical"][feature]:
-            category_rows.append(
-                {
-                    "Variable": LABELS[feature],
-                    "Valor": VALUE_LABELS.get(item["value"], item["value"]),
-                    "Solicitudes": _count(item["count"]),
-                    "Aprobación": _percent(item["approval_rate"]),
-                }
-            )
-    st.dataframe(category_rows, hide_index=True, use_container_width=True)
+    st.markdown(html_category_chart(chosen_category), unsafe_allow_html=True)
 
     st.markdown('<p class="section-label">Correlación</p>', unsafe_allow_html=True)
     st.markdown(
@@ -2071,59 +2173,87 @@ def page_model() -> None:
     next_section(SECTIONS[3], "Seguir al formulario")
 
 
-def render_result(values: dict, result: dict, flags: list[dict]) -> None:
+def html_outcome(values: dict, result: dict, flags: list[dict]) -> str:
+    """Graphic result: probability against the threshold, derived figures, and effect bars."""
     kind = "ok" if result["prediction"] == 1 else "no"
-    width = max(2, min(100, round(result["p_approved"] * 100)))
-    st.markdown(
-        f"""
-        <div class="result {kind}">
-          <p class="eyebrow">Resultado del modelo</p>
-          <h2>{html.escape(result["label"])}</h2>
-          <p class="quiet">Probabilidad de aprobación {_percent(result["p_approved"])}. Umbral {_percent(result["threshold"])}.</p>
-          <div class="bar"><span style="width:{width}%"></span></div>
-          <p class="quiet">Probabilidad de la clase predicha: {_percent(result["p_class"])}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    probability = float(result["p_approved"])
+    threshold = float(result["threshold"])
+    prob_w = max(2, min(100, round(probability * 100)))
+    cut = max(0, min(100, round(threshold * 100)))
+    income = float(values.get("MonthlyIncome") or 0)
+    income_high = float(CARD["feature_spec"]["AnnualIncome"]["max"]) / 12
+    ratio = values.get("DebtToIncomeRatio")
+    rate = float(values.get("InterestRate") or 0)
+    score = float(values.get("CreditScore") or 0)
+    ratio_label = "No se calcula" if ratio is None else _percent(float(ratio))
+    ratio_w = 0 if ratio is None else _band(float(ratio), 1)
+    tiles = (
+        ("Ingreso mensual", _money(income), _band(income, income_high)),
+        ("Deuda sobre ingreso", ratio_label, ratio_w),
+        ("Tasa de interés", _percent(rate), _band(rate, 1)),
+        ("Puntaje", f"{int(score)}", _band(max(0, score - 300), 550)),
     )
-    st.markdown(local_reading(result))
-    income_col, ratio_col, rate_col, score_col = st.columns(4)
-    income_col.metric("Ingreso mensual", _money(values["MonthlyIncome"]))
-    if values.get("DebtToIncomeRatio") is None:
-        ratio_col.metric("Deuda actual sobre ingreso", "No se calcula")
-    else:
-        ratio_col.metric("Deuda actual sobre ingreso", _percent(values["DebtToIncomeRatio"]))
-    rate_col.metric("Tasa de interés", _percent(values["InterestRate"]))
-    score_col.metric("Puntaje de crédito", f"{int(values['CreditScore'])} puntos")
-    st.caption(
-        "El ingreso mensual es el ingreso anual dividido entre 12. "
-        "La deuda actual sobre ingreso es las deudas mensuales divididas entre ese ingreso. "
-        "La tasa y el puntaje son la mediana de créditos parecidos."
+    tile_html = []
+    for label, shown, width in tiles:
+        tile_html.append(
+            "<article>"
+            f"<span>{html.escape(label)}</span>"
+            f"<strong>{html.escape(shown)}</strong>"
+            f'<i style="width:{width}%"></i>'
+            "</article>"
+        )
+    effects = [item for item in result["contributions"] if abs(float(item["contribution"])) > 0.05][:8]
+    peak = max((abs(float(item["contribution"])) for item in effects), default=1) or 1
+    rows = []
+    for item in effects:
+        width = max(8, round(100 * abs(float(item["contribution"])) / peak))
+        positive = float(item["contribution"]) > 0
+        neg = width if not positive else 0
+        pos = width if positive else 0
+        rows.append(
+            '<div class="diverge-row">'
+            f'<span class="effect-name">{html.escape(LABELS[item["feature"]])}</span>'
+            '<div class="diverge">'
+            f'<span class="neg-side"><i style="width:{neg}%"></i></span>'
+            '<span class="axis"></span>'
+            f'<span class="pos-side"><i style="width:{pos}%"></i></span>'
+            "</div>"
+            f'<span class="effect-value">{html.escape(display_value(item["feature"], item["value"]))}</span>'
+            "</div>"
+        )
+    if not rows:
+        rows.append('<div class="diverge-row"><span class="effect-name">Sin un dato que destaque</span></div>')
+    flag_html = ""
+    if flags:
+        chips = "".join(f"<span>{html.escape(LABELS[item['feature']])}</span>" for item in flags)
+        flag_html = f'<div class="outcome-flags">{chips}</div>'
+    return (
+        f'<div class="outcome {kind}">'
+        '<p class="eyebrow">Resultado del modelo</p>'
+        f"<h2>{html.escape(result['label'])}</h2>"
+        '<div class="gauge" role="img" aria-label="Probabilidad de aprobación frente al umbral">'
+        '<div class="gauge-track">'
+        f'<span class="gauge-fill" style="width:{prob_w}%"></span>'
+        f'<i class="gauge-cut" style="left:{cut}%"></i>'
+        "</div>"
+        '<div class="gauge-scale">'
+        "<span>0</span>"
+        f"<span>Umbral {html.escape(_percent(threshold))}</span>"
+        "<span>1</span>"
+        "</div></div>"
+        f'<p class="outcome-margin">{html.escape(_margin_label(probability, threshold))}</p>'
+        f'<div class="outcome-tiles">{"".join(tile_html)}</div>'
+        '<p class="outcome-kicker">Lo que mueve la clase</p>'
+        '<div class="stat-legend"><span class="swatch-yes">Hacia aprobar</span><span class="swatch-no">Hacia no aprobar</span></div>'
+        f'{"".join(rows)}{flag_html}</div>'
     )
+
+
+def render_result(values: dict, result: dict, flags: list[dict]) -> None:
+    st.markdown(html_outcome(values, result, flags), unsafe_allow_html=True)
     if flags:
         names = ", ".join(LABELS[item["feature"]].lower() for item in flags)
         st.warning(f"Estos datos quedan fuera del rango del archivo: {names}. La estimación en esa zona es más frágil.")
-    positive = [item for item in result["contributions"] if item["contribution"] > 0.05][:4]
-    negative = [item for item in reversed(result["contributions"]) if item["contribution"] < -0.05][:4]
-    toward, against = st.columns(2)
-    with toward:
-        st.markdown("**Empuja hacia aprobar**")
-        if positive:
-            for item in positive:
-                st.write(f"{LABELS[item['feature']]}: {display_value(item['feature'], item['value'])}")
-        else:
-            st.caption("Ningún dato destaca a favor.")
-    with against:
-        st.markdown("**Empuja hacia no aprobar**")
-        if negative:
-            for item in negative:
-                st.write(f"{LABELS[item['feature']]}: {display_value(item['feature'], item['value'])}")
-        else:
-            st.caption("Ningún dato destaca en contra.")
-    st.caption(
-        "Cada línea es el efecto de ese dato con los demás fijos. "
-        "Una categoría se compara con su clase de referencia, no con una escala de más a menos."
-    )
 
 
 def page_form() -> None:
@@ -2195,10 +2325,16 @@ def page_form() -> None:
     else:
         st.markdown(
             """
-            <div class="result">
+            <div class="outcome">
               <p class="eyebrow">Resultado</p>
               <h2>Todavía sin evaluar</h2>
-              <p class="quiet">Ajusta la solicitud y pulsa Evaluar. Verás la clase, la probabilidad y los datos que más movieron la estimación.</p>
+              <div class="gauge"><div class="gauge-track"></div></div>
+              <div class="outcome-tiles">
+                <article><span>Ingreso mensual</span><strong>—</strong><i style="width:0"></i></article>
+                <article><span>Deuda sobre ingreso</span><strong>—</strong><i style="width:0"></i></article>
+                <article><span>Tasa de interés</span><strong>—</strong><i style="width:0"></i></article>
+                <article><span>Puntaje</span><strong>—</strong><i style="width:0"></i></article>
+              </div>
             </div>
             """,
             unsafe_allow_html=True,
