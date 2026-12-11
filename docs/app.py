@@ -252,8 +252,57 @@ FORM_GROUPS = (
 )
 _grouped = [feature for _, _, features in GROUPS for feature in features]
 _form_fields = [feature for _, features in FORM_GROUPS for feature in features]
+MINI_KIND = {
+    "MonthlyIncome": "income",
+    "AnnualIncome": "income",
+    "MonthlyDebtPayments": "debt",
+    "DebtToIncomeRatio": "ratio",
+    "NetWorth": "money",
+    "TotalAssets": "money",
+    "TotalLiabilities": "debt",
+    "SavingsAccountBalance": "money",
+    "CheckingAccountBalance": "money",
+    "LoanAmount": "money",
+    "LoanDuration": "track",
+    "InterestRate": "meter",
+    "BaseInterestRate": "meter",
+    "LoanPurpose": "dots",
+    "MonthlyLoanPayment": "calc",
+    "TotalDebtToIncomeRatio": "ratio",
+    "CreditScore": "meter",
+    "LengthOfCreditHistory": "track",
+    "CreditCardUtilizationRate": "ratio",
+    "NumberOfOpenCreditLines": "dots",
+    "NumberOfCreditInquiries": "dots",
+    "BankruptcyHistory": "alert",
+    "PreviousLoanDefaults": "alert",
+    "PaymentHistory": "track",
+    "UtilityBillsPaymentHistory": "track",
+    "Age": "pillars",
+    "Experience": "pillars",
+    "EmploymentStatus": "dots",
+    "EducationLevel": "dots",
+    "JobTenure": "track",
+    "MaritalStatus": "dots",
+    "NumberOfDependents": "dots",
+    "HomeOwnershipStatus": "pillars",
+}
+_MINI_MARK = {
+    "income": "<i></i>",
+    "debt": "<i></i>",
+    "ratio": "<i></i><i></i>",
+    "money": "<i></i><i></i><i></i>",
+    "meter": "<i></i>",
+    "track": '<i></i><i></i><i class="late"></i><i></i>',
+    "dots": "<i></i><i></i><i></i>",
+    "alert": "<i></i>",
+    "pillars": "<i></i><i></i><i></i>",
+    "calc": "<i></i><b></b>",
+}
 if set(_grouped) != set(CARD["features"]) or set(WHY) != set(CARD["features"]):
     raise RuntimeError("La descripción no cubre todas las variables del modelo.")
+if set(MINI_KIND) != set(CARD["features"]) or set(_MINI_MARK) != set(MINI_KIND.values()):
+    raise RuntimeError("Cada variable de la descripción necesita una marca visual.")
 if set(_form_fields) != set(PRINCIPAL_FIELDS):
     raise RuntimeError("El formulario no coincide con las diez variables de mayor coeficiente.")
 
@@ -826,13 +875,161 @@ def inject_css() -> None:
             0%, 38%, 78%, 100% { opacity: 1; }
             45%, 70% { opacity: 0.28; }
         }
+        .scene {
+            margin: 0.35rem 0 0.85rem 0;
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 14px;
+            padding: 0.9rem 1rem;
+        }
+        .scene:hover { border-color: #1f4e79; }
+        .scene-note { margin: 0.55rem 0 0 0; color: #5c6b7a; font-size: 0.88rem; }
+        .swatch { display: inline-block; width: 0.65rem; height: 0.65rem; border-radius: 2px; margin-right: 0.25rem; vertical-align: -1px; }
+        .swatch.neg { background: #8d3b32; }
+        .swatch.pos { background: #1f4e79; }
+        .split-track { display: flex; height: 2rem; border-radius: 8px; overflow: hidden; background: #d5dde6; }
+        .split-no { flex: 1; background: #4e5c6b; }
+        .split-yes { flex: 0 0 auto; width: 0; background: #1f4e79; animation: grow-yes 1.4s ease forwards; }
+        .split-legend { display: flex; justify-content: space-between; gap: 0.6rem; margin-top: 0.4rem; font-size: 0.82rem; font-weight: 700; }
+        .split-legend .no-label { color: #4e5c6b; }
+        .split-legend .yes-label { color: #1f4e79; }
+        .answer { display: grid; grid-template-columns: 1fr 1.3rem 1fr; gap: 0.45rem; align-items: center; }
+        .answer-col, .dropped, .kept {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 12px;
+            padding: 0.75rem 0.8rem;
+        }
+        .scene-kicker { display: block; color: #1f4e79; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+        .answer-arrow { text-align: center; color: #1f4e79; font-size: 1.15rem; font-weight: 700; }
+        .flip-class { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: baseline; min-height: 1.6rem; margin-top: 0.3rem; }
+        .flip-class span { font-size: 1.15rem; font-weight: 700; }
+        .flip-class span:first-child { color: #1b6b4a; animation: blink-a 5s ease-in-out infinite; }
+        .flip-class span:last-child { color: #8d3b32; animation: blink-b 5s ease-in-out infinite; }
+        .prob-read { display: block; margin: 0.25rem 0; font-size: 1.35rem; color: #1a2332; }
+        .together, .formula, .excluded, .history, .stable { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+        .token, .formula span, .formula strong {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 999px;
+            padding: 0.35rem 0.7rem;
+            font-size: 0.88rem;
+            color: #1a2332;
+        }
+        .token.rate { animation: arrive 6s ease-in-out infinite; }
+        .token.debt { animation: arrive 6s ease-in-out infinite; animation-delay: 0.8s; }
+        .together-result { display: inline-flex; flex-direction: column; gap: 0.1rem; font-weight: 700; min-width: 12rem; }
+        .together-result .early { color: #1f4e79; animation: blink-a 6s ease-in-out infinite; }
+        .together-result .late { color: #8d3b32; animation: blink-b 6s ease-in-out infinite; }
+        .formula + .formula { margin-top: 0.45rem; }
+        .formula strong { background: #1f4e79; color: #ffffff; border-color: #1f4e79; animation: rise 0.8s ease 1.1s both; }
+        .formula.second strong { animation-delay: 1.7s; }
+        .vbars { display: flex; gap: 1.2rem; align-items: flex-end; height: 7.5rem; }
+        .vbar { width: 4.5rem; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.35rem; }
+        .vbar i { display: block; width: 100%; border-radius: 8px 8px 2px 2px; transform-origin: bottom; animation: rise-bar 1.3s ease both; }
+        .vbar .in { height: 88%; background: #1f4e79; }
+        .vbar .out { height: 46%; background: #8d3b32; animation-delay: 0.35s; }
+        .vbar em { font-style: normal; font-size: 0.75rem; color: #4e5c6b; text-align: center; }
+        .months { display: flex; gap: 0.28rem; }
+        .months i { width: 0.85rem; height: 1.5rem; border-radius: 3px; background: #1f4e79; display: block; }
+        .months i.late { background: #8d3b32; animation: pulse 1.6s ease-in-out infinite; }
+        .pillar { width: 5.2rem; text-align: center; }
+        .pillar i { display: block; height: 3.2rem; border-radius: 8px 8px 2px 2px; background: #1f4e79; transform-origin: bottom; animation: rise-bar 1.2s ease both; }
+        .pillar:nth-child(2) i { animation-delay: 0.2s; background: #3d6d99; }
+        .pillar:nth-child(3) i { animation-delay: 0.4s; background: #6f93b8; }
+        .pillar em { display: block; margin-top: 0.3rem; font-style: normal; font-size: 0.78rem; color: #4e5c6b; }
+        .coef-row { display: grid; grid-template-columns: minmax(8rem, 12.5rem) 1fr auto; gap: 0.45rem; align-items: center; margin: 0.28rem 0; padding: 0.12rem 0.2rem; }
+        .coef-name, .coef-val { font-size: 0.82rem; color: #1a2332; line-height: 1.25; }
+        .coef-val { min-width: 3.2rem; text-align: right; }
+        .coef-track { display: grid; grid-template-columns: 1fr 2px 1fr; align-items: center; height: 12px; }
+        .coef-track .axis { background: #1a2332; height: 16px; }
+        .half { height: 10px; display: flex; }
+        .half.left { justify-content: flex-end; }
+        .half i { display: block; height: 100%; width: 0; border-radius: 99px; animation: grow-bar 1.1s ease forwards; }
+        .half.left i { background: #8d3b32; }
+        .half.right i { background: #1f4e79; }
+        .dropped { position: relative; min-width: 10rem; padding-top: 2.15rem; animation: leave 4.8s ease-in-out infinite; }
+        .coef-row:hover { background: #f4f7fb; border-radius: 8px; }
+        .token:hover, .formula span:hover { border-color: #1f4e79; color: #1f4e79; }
+        .dropped strong, .kept strong { display: block; }
+        .dropped span, .kept span { color: #5c6b7a; font-size: 0.82rem; }
+        .cross { position: absolute; inset: 0.4rem 0.6rem auto 0.6rem; height: 1.4rem; }
+        .cross::before, .cross::after {
+            content: "";
+            position: absolute;
+            left: 0; right: 0; top: 50%;
+            height: 2px;
+            background: #8d3b32;
+            transform-origin: center;
+            animation: draw-x 4.8s ease-in-out infinite;
+        }
+        .cross::before { --a: 18deg; transform: rotate(18deg) scaleX(0); }
+        .cross::after { --a: -18deg; transform: rotate(-18deg) scaleX(0); }
+        .kept { border-color: #1f4e79; animation: rise 0.7s ease 0.4s both; }
+        .why {
+            display: grid;
+            grid-template-columns: 4.2rem 1fr;
+            gap: 0.65rem;
+            align-items: center;
+            background: #ffffff;
+            border: 1px solid #e6ebf0;
+            border-radius: 12px;
+            padding: 0.45rem 0.7rem;
+            margin: 0.35rem 0;
+        }
+        .why:hover { border-color: #1f4e79; }
+        .why p { margin: 0; color: #33404d; line-height: 1.4; font-size: 0.95rem; }
+        .mini { display: flex; align-items: flex-end; justify-content: center; gap: 0.16rem; height: 2.1rem; }
+        .mini i, .mini b { display: block; border-radius: 3px; transform-origin: bottom; animation: rise-bar 1.1s ease both; }
+        .mini-income i { width: 0.7rem; height: 1.8rem; background: #1f4e79; }
+        .mini-debt i { width: 0.7rem; height: 0.95rem; background: #8d3b32; }
+        .mini-ratio i { width: 0.5rem; }
+        .mini-ratio i:first-child { height: 1.65rem; background: #1f4e79; }
+        .mini-ratio i:last-child { height: 0.75rem; background: #8d3b32; animation-delay: 0.15s; }
+        .mini-money i { width: 0.42rem; background: #1f4e79; }
+        .mini-money i:nth-child(1) { height: 0.7rem; }
+        .mini-money i:nth-child(2) { height: 1.15rem; animation-delay: 0.1s; }
+        .mini-money i:nth-child(3) { height: 1.55rem; animation-delay: 0.2s; }
+        .mini-meter { align-items: center; }
+        .mini-meter i { width: 2.3rem; height: 0.42rem; border-radius: 99px; background: linear-gradient(90deg, #1f4e79 68%, #e6ebf0 68%); animation: fill 8s ease-in-out infinite; }
+        .mini-track i { width: 0.36rem; height: 1.15rem; background: #1f4e79; }
+        .mini-track i.late { background: #8d3b32; animation: pulse 1.6s ease-in-out infinite; }
+        .mini-dots { align-items: center; }
+        .mini-dots i { width: 0.42rem; height: 0.42rem; border-radius: 99px; background: #1f4e79; animation: blink-a 4.5s ease-in-out infinite; }
+        .mini-dots i:nth-child(2) { animation-delay: 0.4s; background: #3d6d99; }
+        .mini-dots i:nth-child(3) { animation-delay: 0.8s; background: #6f93b8; }
+        .mini-alert { align-items: center; }
+        .mini-alert i { width: 0.72rem; height: 0.72rem; border-radius: 99px; background: #8d3b32; animation: pulse 1.6s ease-in-out infinite; }
+        .mini-pillars i { width: 0.4rem; height: 1.45rem; background: #1f4e79; }
+        .mini-pillars i:nth-child(2) { background: #3d6d99; animation-delay: 0.12s; }
+        .mini-pillars i:nth-child(3) { background: #6f93b8; animation-delay: 0.24s; }
+        .mini-calc { align-items: center; }
+        .mini-calc i { width: 0.5rem; height: 0.5rem; background: #8fb0d0; animation: arrive 4.5s ease-in-out infinite; }
+        .mini-calc b { width: 0.95rem; height: 0.5rem; border-radius: 99px; background: #1f4e79; animation: rise 0.8s ease 0.45s both; }
+        @keyframes grow-yes { to { width: var(--yes); } }
+        @keyframes blink-a { 0%, 42% { opacity: 1; } 50%, 92% { opacity: 0.2; } 100% { opacity: 1; } }
+        @keyframes blink-b { 0%, 42% { opacity: 0.2; } 50%, 92% { opacity: 1; } 100% { opacity: 0.2; } }
+        @keyframes arrive { 0%, 18% { opacity: 0.15; transform: translateY(6px); } 32%, 100% { opacity: 1; transform: translateY(0); } }
+        @keyframes rise-bar { from { transform: scaleY(0.15); } to { transform: scaleY(1); } }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+        @keyframes grow-bar { to { width: var(--w); } }
+        @keyframes draw-x { 0%, 12% { transform: rotate(var(--a, 18deg)) scaleX(0); } 28%, 70% { transform: rotate(var(--a, 18deg)) scaleX(1); } 88%, 100% { transform: rotate(var(--a, 18deg)) scaleX(0); } }
+        @keyframes leave { 0%, 20% { opacity: 1; } 45%, 75% { opacity: 0.45; } 100% { opacity: 1; } }
         @media (prefers-reduced-motion: reduce) {
-            .flow-step, .flow-link span::before, .meter i, .verdict .yes, .verdict .no {
+            .flow-step, .flow-link span::before, .meter i, .verdict .yes, .verdict .no,
+            .split-yes, .flip-class span, .token, .formula strong, .vbar i, .months i.late,
+            .pillar i, .half i, .dropped, .cross::before, .cross::after, .kept, .mini i, .mini b,
+            .together-result .late, .together-result .early {
                 animation: none;
             }
-            .meter i { width: 62%; }
-            .verdict .yes { opacity: 1; }
-            .verdict .no { opacity: 0.28; }
+            .meter i, .split-yes { width: var(--yes, 62%); }
+            .verdict .yes, .together-result .early, .flip-class span:first-child { opacity: 1; }
+            .verdict .no, .together-result .late, .flip-class span:last-child { opacity: 0.28; }
+            .half i { width: var(--w); }
+            .token { opacity: 1; transform: none; }
+            .cross::before { transform: rotate(18deg) scaleX(1); }
+            .cross::after { transform: rotate(-18deg) scaleX(1); }
+            .formula strong { opacity: 1; }
         }
         @media (max-width: 700px) {
             .block-container { padding-top: 0.6rem; }
@@ -844,6 +1041,9 @@ def inject_css() -> None:
             .flow-link span { width: 2px; height: 100%; }
             .flow-link span::before { left: -3px; top: 0; animation: travel-down 1.8s ease-in-out infinite; }
             .flow-link span::after { right: auto; left: -4px; top: auto; bottom: -1px; border: 5px solid transparent; border-top-color: #1f4e79; }
+            .answer, .coef-row { grid-template-columns: 1fr; }
+            .answer-arrow { transform: rotate(90deg); }
+            .coef-track { min-height: 12px; }
             [data-testid="stHorizontalBlock"] { flex-direction: column; }
         }
         </style>
@@ -928,6 +1128,188 @@ def problem_flow() -> None:
     )
 
 
+def _signed(value: float) -> str:
+    text = f"{abs(value):.2f}".replace(".", ",")
+    return f"−{text}" if value < 0 else f"+{text}"
+
+
+def _scene(body: str, label: str) -> None:
+    st.markdown(
+        f'<div class="scene" role="img" aria-label="{html.escape(label)}">{body}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def scene_response() -> None:
+    rate = float(CARD["approval_rate"])
+    approved = _percent(rate)
+    denied = _percent(1 - rate)
+    yes_width = f"{rate * 100:.1f}%"
+    _scene(
+        f"""
+        <style>.split-yes {{ --yes: {yes_width}; }}</style>
+        <div class="split-track">
+          <div class="split-no"></div>
+          <div class="split-yes" style="--yes: {yes_width}"></div>
+        </div>
+        <div class="split-legend">
+          <span class="no-label">No aprobada {html.escape(denied)}</span>
+          <span class="yes-label">Aprobada {html.escape(approved)}</span>
+        </div>
+        <p class="scene-note">La barra azul crece hasta la tasa real del archivo. Esa es la clase que el modelo estima.</p>
+        """,
+        f"De las solicitudes del archivo, {denied} no se aprobaron y {approved} sí.",
+    )
+
+
+def scene_model_answer() -> None:
+    _scene(
+        """
+        <div class="answer">
+          <div class="answer-col">
+            <span class="scene-kicker">Clase real</span>
+            <span class="flip-class"><span>Aprobada</span><span>No aprobada</span></span>
+            <p class="scene-note">En el archivo la respuesta ya es una de las dos.</p>
+          </div>
+          <div class="answer-arrow" aria-hidden="true">→</div>
+          <div class="answer-col">
+            <span class="scene-kicker">Lo que calcula el modelo</span>
+            <span class="prob-read">Probabilidad</span>
+            <div class="meter"><span class="meter-mark"></span><i></i></div>
+            <p class="verdict"><span class="yes">Aprobada</span><span class="no">No aprobada</span></p>
+            <p class="scene-note">La marca roja es el umbral. Si la barra la cruza, la clase predicha es aprobada.</p>
+          </div>
+        </div>
+        """,
+        "La clase del archivo es sí o no. El modelo calcula una probabilidad y la compara con el umbral.",
+    )
+
+
+def scene_together() -> None:
+    _scene(
+        """
+        <div class="together">
+          <span class="token">Ingreso alto</span>
+          <span class="token rate">Tasa alta</span>
+          <span class="token debt">Deuda alta</span>
+          <span class="together-result">
+            <span class="early">No basta un solo dato</span>
+            <span class="late">No aprobada</span>
+          </span>
+        </div>
+        <div class="formula">
+          <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Cuota calculada</strong>
+        </div>
+        <div class="formula second">
+          <span>Deudas</span><span>Cuota</span><span>Ingreso</span><strong>Deuda total / ingreso</strong>
+        </div>
+        <p class="scene-note">Primero se ve el ingreso. Cuando entran la tasa y la deuda, la lectura cambia. Abajo, las dos cifras que calcula la aplicación.</p>
+        """,
+        "Ingreso, tasa y deuda se leen juntos. La cuota sale del monto, la tasa y el plazo. La deuda total compara deudas y cuota con el ingreso.",
+    )
+
+
+def scene_group(title: str) -> None:
+    if title == "Capacidad de pago":
+        _scene(
+            """
+            <div class="vbars">
+              <div class="vbar"><i class="in"></i><em>Ingreso</em></div>
+              <div class="vbar"><i class="out"></i><em>Deudas y cuota</em></div>
+            </div>
+            <p class="scene-note">El ingreso tiene que cubrir lo que ya se debe y la cuota nueva.</p>
+            """,
+            "Barra de ingreso frente a la barra de deudas y cuota.",
+        )
+    elif title == "Condiciones del crédito":
+        _scene(
+            """
+            <div class="formula">
+              <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Cuota</strong>
+            </div>
+            <div class="chips"><span>Vivienda</span><span>Vehículo</span><span>Educación</span><span>Deudas</span></div>
+            <p class="scene-note">Monto, tasa y plazo arman la cuota. El destino no entra en esa cuenta: dice para qué se pide el dinero.</p>
+            """,
+            "El monto, la tasa y el plazo se reúnen en la cuota. El destino es una categoría aparte.",
+        )
+    elif title == "Historial de crédito":
+        months = "".join('<i class="late"></i>' if index == 8 else "<i></i>" for index in range(12))
+        _scene(
+            f"""
+            <div class="months">{months}</div>
+            <p class="scene-note">Doce meses de pago. Un atraso, en rojo, cambia la lectura del historial.</p>
+            """,
+            "Doce meses de pago, uno de ellos tarde.",
+        )
+    elif title == "Estabilidad de la persona":
+        _scene(
+            """
+            <div class="stable">
+              <div class="pillar"><i></i><em>Empleo</em></div>
+              <div class="pillar"><i></i><em>Vivienda</em></div>
+              <div class="pillar"><i></i><em>Hogar</em></div>
+            </div>
+            <p class="scene-note">Tres datos distintos sitúan el ingreso. El color no es una nota de mejor a peor.</p>
+            """,
+            "Empleo, vivienda y hogar describen la estabilidad. No forman una escala.",
+        )
+
+
+def scene_coefficients(ranked: list[tuple[str, float]]) -> None:
+    span = max(abs(coef) for _, coef in ranked) or 1.0
+    rows = []
+    rules = []
+    for index, (name, coef) in enumerate(ranked):
+        width = f"{abs(coef) / span * 100:.1f}%"
+        delay = f"{index * 0.12:.2f}s"
+        rules.append(f".cbar-{index} {{ --w: {width}; animation-delay: {delay}; }}")
+        bar = f'<i class="cbar-{index}" style="--w: {width}; animation-delay: {delay}"></i>'
+        left = bar if coef < 0 else ""
+        right = bar if coef > 0 else ""
+        rows.append(
+            "<div class=\"coef-row\">"
+            f"<span class=\"coef-name\">{html.escape(LABELS[name])}</span>"
+            "<span class=\"coef-track\">"
+            f"<span class=\"half left\">{left}</span>"
+            "<span class=\"axis\"></span>"
+            f"<span class=\"half right\">{right}</span>"
+            "</span>"
+            f"<span class=\"coef-val\">{html.escape(_signed(coef))}</span>"
+            "</div>"
+        )
+    _scene(
+        "<style>" + "".join(rules) + "</style>"
+        + "".join(rows)
+        + "<p class=\"scene-note\"><span class=\"swatch neg\"></span>Hacia la izquierda empuja a no aprobar. "
+        "<span class=\"swatch pos\"></span>Hacia la derecha empuja a aprobar.</p>",
+        "Seis coeficientes. El rojo, a la izquierda, empuja a no aprobar. El azul, a la derecha, empuja a aprobar.",
+    )
+
+
+def scene_excluded() -> None:
+    _scene(
+        """
+        <div class="excluded">
+          <article class="dropped">
+            <span class="cross" aria-hidden="true"></span>
+            <strong>Fecha</strong>
+            <span>No describe a la persona.</span>
+          </article>
+          <article class="dropped">
+            <span class="cross" aria-hidden="true"></span>
+            <strong>Puntaje interno</strong>
+            <span>Casi copia la decisión.</span>
+          </article>
+          <article class="kept">
+            <strong>El resto entra</strong>
+            <span>Son las variables del modelo.</span>
+          </article>
+        </div>
+        """,
+        "La fecha y el puntaje de riesgo interno quedan fuera. El resto de las variables se conserva.",
+    )
+
+
 def page_problem() -> None:
     section_heading(
         "Sección 1",
@@ -936,40 +1318,47 @@ def page_problem() -> None:
     )
     problem_flow()
     approved = _percent(CARD["approval_rate"])
+    st.markdown('<p class="section-label">Variable respuesta</p>', unsafe_allow_html=True)
+    scene_response()
+    st.markdown("Se llama LoanApproved. Tiene dos clases: **aprobada** y **no aprobada**.")
     st.markdown(
-        f"""
-        <div class="cards">
-          <div class="card">
-            <h3>Variable respuesta</h3>
-            <p>Se llama LoanApproved. Tiene dos clases: <strong>aprobada</strong> y <strong>no aprobada</strong>.</p>
-            <p>En las {_count(EDA["rows"])} solicitudes del archivo, {approved} quedaron aprobadas. El modelo estima la probabilidad de esa clase, no otorga el crédito.</p>
-          </div>
-          <div class="card">
-            <h3>Qué responde el modelo</h3>
-            <p>A partir de los datos de una persona y de las condiciones del crédito, asigna una probabilidad de aprobación.</p>
-            <p>Si esa probabilidad llega al umbral elegido en Desempeño del modelo, la clase predicha es aprobada. Si no, es no aprobada.</p>
-          </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
+        f"En las {_count(EDA['rows'])} solicitudes del archivo, {approved} quedaron aprobadas. "
+        "El modelo estima la probabilidad de esa clase, no otorga el crédito."
     )
+    st.markdown('<p class="section-label">Qué responde el modelo</p>', unsafe_allow_html=True)
+    scene_model_answer()
+    st.markdown(
+        "A partir de los datos de una persona y de las condiciones del crédito, asigna una probabilidad de aprobación."
+    )
+    st.markdown(
+        "Si esa probabilidad llega al umbral elegido en Desempeño del modelo, la clase predicha es aprobada. Si no, es no aprobada."
+    )
+    st.markdown('<p class="section-label">Entran juntas</p>', unsafe_allow_html=True)
+    scene_together()
     st.markdown(
         "Las variables entran juntas. Un ingreso alto no aprueba por sí solo, ni una consulta de crédito rechaza por sí sola. "
         "El modelo mira el efecto de cada dato con los demás fijos. Por eso la cuota y la deuda total sobre ingreso se calculan "
         "dentro de la aplicación: salen del monto, la tasa, el plazo, las deudas y el ingreso, y no se le piden al usuario."
     )
     for title, text, features in GROUPS:
+        scene_group(title)
         st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
         st.markdown(text)
         for feature in features:
             computed = " Se calcula, no se diligencia." if feature in COMPUTED_FEATURES else ""
-            st.markdown(f"**{LABELS[feature]}.** {WHY[feature]}{computed}")
+            kind = MINI_KIND[feature]
+            st.markdown(
+                f'<div class="why"><span class="mini mini-{kind}">{_MINI_MARK[kind]}</span>'
+                f"<p><strong>{html.escape(LABELS[feature])}.</strong> {html.escape(WHY[feature])}{html.escape(computed)}</p></div>",
+                unsafe_allow_html=True,
+            )
     ranked = sorted(
         zip(CARD["features"], CARD["model"]["coefficients"]),
         key=lambda item: abs(item[1]),
         reverse=True,
     )[:6]
     st.markdown('<p class="section-label">Las que más mueven la estimación</p>', unsafe_allow_html=True)
+    scene_coefficients(ranked)
     st.markdown(
         "El signo es el efecto con el resto de datos fijos, sobre la variable ya estandarizada. "
         "En las categorías, el número es un código alfabético, no una nota de mejor a peor."
@@ -978,6 +1367,7 @@ def page_problem() -> None:
         direction = "empuja hacia aprobar cuando el valor estandarizado sube" if coefficient > 0 else "empuja hacia no aprobar cuando el valor estandarizado sube"
         st.markdown(f"**{LABELS[name]}.** Coeficiente {coefficient:+.2f}: {direction}.")
     st.markdown('<p class="section-label">Qué quedó fuera</p>', unsafe_allow_html=True)
+    scene_excluded()
     st.markdown(f"**Fecha de la solicitud.** {CARD['excluded_features']['ApplicationDate']}")
     st.markdown(f"**Puntaje de riesgo interno.** {CARD['excluded_features']['RiskScore']}")
     next_section(SECTIONS[1], "Seguir a estadísticos y análisis")
