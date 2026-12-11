@@ -1482,16 +1482,19 @@ def page_eda() -> None:
     third.metric("Tasa de aprobación", _percent(EDA["approval_rate"]))
     st.markdown('<h3 class="dist-title">Distribuciones</h3>', unsafe_allow_html=True)
     st.markdown(
-        "Una gráfica por cada variable del diagrama, en el mismo orden de la correlación. "
-        "Las doce primeras son histogramas. La última es el conteo de la respuesta: "
-        "la clase no aprobada es la mayoritaria, cerca de tres de cada cuatro solicitudes."
+        "Elige una de las trece variables del diagrama. Las doce predictoras se muestran como histograma. "
+        "La respuesta, Aprobación, se muestra como conteo de aprobada y no aprobada. "
+        "Esa clase no aprobada es la mayoritaria: cerca de tres de cada cuatro solicitudes."
     )
     features = list(EDA["correlation"]["features"])
-    for start in range(0, len(features), 2):
-        columns = st.columns(2)
-        for column, feature in zip(columns, features[start : start + 2]):
-            with column:
-                render_distribution(feature)
+    selected = st.selectbox(
+        "Variable",
+        features,
+        index=features.index("MonthlyIncome"),
+        format_func=feature_label,
+        key="eda_distribution",
+    )
+    render_distribution(selected)
 
     st.markdown('<p class="section-label">Estadísticos descriptivos</p>', unsafe_allow_html=True)
     st.markdown(
