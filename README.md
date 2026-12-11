@@ -18,9 +18,9 @@ GitHub Pages solo entrega archivos estáticos. La página carga Streamlit en el 
 
 La interfaz tiene cinco secciones, en el menú lateral y en la lista superior:
 
-- Descripción del problema: la respuesta es aprobada o no aprobada, y se explican las variables.
-- Estadísticos y análisis exploratorio: descriptivos, histogramas y correlación de las trece variables del diagrama, más la curva ROC del modelo reducido.
-- Desempeño del modelo: ROC-AUC, curva ROC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de esas variables.
+- Descripción del problema: capítulos desplegables sobre las trece variables del diagrama. Cada capítulo abre con su gráfico y sigue con una historia en horizontal.
+- Estadísticos y análisis exploratorio: una distribución por cada una de las trece variables, descriptivos de las doce predictoras y la correlación. La curva ROC no está en esta sección.
+- Desempeño del modelo: la curva ROC queda solo aquí, junto con ROC-AUC, F1, exactitud, matriz y umbral para mover el Error Tipo I y el Tipo II. Todo sale del modelo de esas variables.
 - Formulario de evaluación de crédito: pide las doce predictoras del diagrama. La decimotercera es la respuesta. La clase usa el umbral de la sección de desempeño.
 - Analista Groq: la clave se escribe ahí, queda solo en la sesión y no se guarda. Al evaluar, el analista recibe los datos y la predicción.
 

@@ -241,6 +241,11 @@ if not set(CARD["features"]) <= set(MINI_KIND) or not set(MINI_KIND[feature] for
     raise RuntimeError("Cada variable de la descripción necesita una marca visual.")
 if set(_form_fields) != set(CARD["features"]):
     raise RuntimeError("El formulario no pide exactamente las variables del modelo.")
+_diagram = list(EDA["correlation"]["features"])
+if _diagram[-1] != "LoanApproved" or set(_diagram[:-1]) != set(CARD["features"]):
+    raise RuntimeError("El diagrama no coincide con las variables del modelo.")
+if set(EDA["histograms"]) != set(CARD["features"]):
+    raise RuntimeError("Falta el histograma de alguna predictora.")
 
 
 def feature_label(name: str) -> str:
@@ -671,7 +676,61 @@ def inject_css() -> None:
             margin: 0 0 0.3rem 0;
         }
         .section-head h2 { margin: 0; font-size: 1.7rem; }
+        .section-head.large h2 { font-size: 2.25rem; }
         .section-head p, .lede { color: #4e5c6b; font-size: 1.02rem; max-width: 44rem; margin: 0.45rem 0 0 0; line-height: 1.5; }
+        .section-head.large p { font-size: 1.18rem; max-width: 48rem; }
+        details.chapter {
+            background: #ffffff;
+            border: 1px solid #d9e0e8;
+            border-radius: 16px;
+            margin: 0.75rem 0;
+            padding: 0.15rem 1rem 0.35rem;
+        }
+        details.chapter summary {
+            cursor: pointer;
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #1a2332;
+            padding: 0.95rem 0.15rem;
+            list-style: none;
+        }
+        details.chapter summary::-webkit-details-marker { display: none; }
+        details.chapter summary::before {
+            content: "▸";
+            display: inline-block;
+            width: 1.1rem;
+            color: #1f4e79;
+            font-size: 1.15rem;
+        }
+        details.chapter[open] summary::before { content: "▾"; }
+        .story-hint { margin: 0.15rem 0 0.45rem; color: #5c6b7a; font-size: 1rem; }
+        .story {
+            display: flex;
+            gap: 0.8rem;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            padding: 0.15rem 0 0.9rem;
+        }
+        .story article {
+            flex: 0 0 18rem;
+            scroll-snap-align: start;
+            background: #f7f9fb;
+            border: 1px solid #e6ebf0;
+            border-radius: 14px;
+            padding: 1rem 1.05rem 1.05rem;
+        }
+        .story .step {
+            display: block;
+            color: #1f4e79;
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 0.35rem;
+        }
+        .story h3 { margin: 0 0 0.4rem; font-size: 1.35rem; color: #1a2332; }
+        .story p { margin: 0; font-size: 1.08rem; line-height: 1.45; color: #33404d; }
+        .dist-title { font-size: 1.35rem; margin: 0.15rem 0 0.35rem; color: #1a2332; font-weight: 700; }
         .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 0.8rem 0; }
         .card, .note {
             background: #ffffff;
@@ -752,8 +811,8 @@ def inject_css() -> None:
             font-size: 0.78rem;
             font-weight: 700;
         }
-        .flow-step h3 { margin: 0.45rem 0 0.25rem 0; font-size: 1rem; }
-        .flow-step p { margin: 0; color: #4e5c6b; font-size: 0.9rem; line-height: 1.4; }
+        .flow-step h3 { margin: 0.45rem 0 0.25rem 0; font-size: 1.25rem; }
+        .flow-step p { margin: 0; color: #4e5c6b; font-size: 1.05rem; line-height: 1.4; }
         .chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.5rem; }
         .chips span {
             background: #eef3f8;
@@ -1013,6 +1072,9 @@ def inject_css() -> None:
         @media (max-width: 700px) {
             .block-container { padding-top: 0.6rem; }
             .section-head h2 { font-size: 1.35rem; }
+            .section-head.large h2 { font-size: 1.7rem; }
+            .story article { flex-basis: 82vw; }
+            details.chapter summary { font-size: 1.25rem; }
             .cards { grid-template-columns: 1fr; }
             .bar-row { grid-template-columns: 1fr; gap: 0.15rem; }
             .flow { grid-template-columns: 1fr; }
@@ -1054,10 +1116,11 @@ def render_sidebar() -> None:
             st.caption("Groq sin conectar. La clave se escribe en Analista Groq.")
 
 
-def section_heading(eyebrow: str, title: str, text: str) -> None:
+def section_heading(eyebrow: str, title: str, text: str, *, large: bool = False) -> None:
+    css = "section-head large" if large else "section-head"
     st.markdown(
         f"""
-        <div class="section-head">
+        <div class="{css}">
           <p class="eyebrow">{html.escape(eyebrow)}</p>
           <h2>{html.escape(title)}</h2>
           <p>{html.escape(text)}</p>
@@ -1071,21 +1134,20 @@ def next_section(name: str, label: str) -> None:
     st.button(label, on_click=go, args=(name,), type="primary")
 
 
-def problem_flow() -> None:
-    st.markdown(
-        """
-        <div class="flow" role="img" aria-label="De la solicitud a la decisión: variables, probabilidad y umbral.">
+def problem_flow() -> str:
+    return """
+        <div class="flow" role="img" aria-label="De la solicitud a la decisión: las doce predictoras, la probabilidad y el umbral.">
           <article class="flow-step s1">
             <span class="flow-kicker">1</span>
             <h3>Solicitud</h3>
-            <p>Una persona pide un crédito. Trae ingreso, patrimonio y un historial.</p>
+            <p>Una persona pide un crédito. Trae ingreso, deudas, monto, plazo, tasa, edad, experiencia y puntaje.</p>
           </article>
           <div class="flow-link" aria-hidden="true"><span></span></div>
           <article class="flow-step s2">
             <span class="flow-kicker">2</span>
             <h3>Variables</h3>
-            <p>Esos datos entran juntos. Ninguno decide solo.</p>
-            <div class="chips"><span>Ingreso</span><span>Tasa</span><span>Historial</span></div>
+            <p>Esas doce entran juntas. La respuesta del archivo es la decimotercera.</p>
+            <div class="chips"><span>Ingreso</span><span>Tasa</span><span>Puntaje</span></div>
           </article>
           <div class="flow-link" aria-hidden="true"><span></span></div>
           <article class="flow-step s3">
@@ -1102,9 +1164,7 @@ def problem_flow() -> None:
             <p>Si la barra cruza la marca del umbral, la clase es aprobada.</p>
           </article>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    """
 
 
 def _signed(value: float) -> str:
@@ -1112,19 +1172,38 @@ def _signed(value: float) -> str:
     return f"−{text}" if value < 0 else f"+{text}"
 
 
-def _scene(body: str, label: str) -> None:
+def _scene(body: str, label: str) -> str:
+    return f'<div class="scene" role="img" aria-label="{html.escape(label)}">{body}</div>'
+
+
+def story_cards(cards: list[tuple[str, str, str]]) -> str:
+    parts = ['<p class="story-hint">Sigue la historia hacia la derecha.</p><div class="story">']
+    for step, title, text in cards:
+        parts.append(
+            "<article>"
+            f'<span class="step">{html.escape(step)}</span>'
+            f"<h3>{html.escape(title)}</h3>"
+            f"<p>{html.escape(text)}</p>"
+            "</article>"
+        )
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def chapter(title: str, graphic: str, cards: list[tuple[str, str, str]], *, open_chapter: bool = False) -> None:
+    opened = " open" if open_chapter else ""
     st.markdown(
-        f'<div class="scene" role="img" aria-label="{html.escape(label)}">{body}</div>',
+        f'<details class="chapter"{opened}><summary>{html.escape(title)}</summary>{graphic}{story_cards(cards)}</details>',
         unsafe_allow_html=True,
     )
 
 
-def scene_response() -> None:
+def scene_response() -> str:
     rate = float(CARD["approval_rate"])
     approved = _percent(rate)
     denied = _percent(1 - rate)
     yes_width = f"{rate * 100:.1f}%"
-    _scene(
+    return _scene(
         f"""
         <style>.split-yes {{ --yes: {yes_width}; }}</style>
         <div class="split-track">
@@ -1141,8 +1220,8 @@ def scene_response() -> None:
     )
 
 
-def scene_model_answer() -> None:
-    _scene(
+def scene_model_answer() -> str:
+    return _scene(
         """
         <div class="answer">
           <div class="answer-col">
@@ -1164,8 +1243,8 @@ def scene_model_answer() -> None:
     )
 
 
-def scene_together() -> None:
-    _scene(
+def scene_together() -> str:
+    return _scene(
         """
         <div class="together">
           <span class="token">Ingreso alto</span>
@@ -1177,41 +1256,41 @@ def scene_together() -> None:
           </span>
         </div>
         <div class="formula">
-          <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Cuota calculada</strong>
+          <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Tres del diagrama</strong>
         </div>
         <div class="formula second">
-          <span>Deudas</span><span>Cuota</span><span>Ingreso</span><strong>Deuda total / ingreso</strong>
+          <span>Deudas</span><span>Ingreso</span><strong>Deuda total / ingreso</strong>
         </div>
         <p class="scene-note">Primero se ve el ingreso. Cuando entran la tasa y la deuda, la lectura cambia. La deuda total sobre ingreso se pide con el valor del archivo.</p>
         """,
-        "Ingreso, tasa y deuda se leen juntos. La deuda total sobre ingreso compara deudas y cuota con el ingreso.",
+        "Ingreso, tasa y deuda se leen juntos. Monto, tasa y plazo están en el diagrama. La deuda total sobre ingreso se pide tal como está en el archivo.",
     )
 
 
-def scene_group(title: str) -> None:
+def scene_group(title: str) -> str:
     if title == "Ingreso y deudas":
-        _scene(
+        return _scene(
             """
             <div class="vbars">
               <div class="vbar"><i class="in"></i><em>Ingreso</em></div>
-              <div class="vbar"><i class="out"></i><em>Deudas y cuota</em></div>
+              <div class="vbar"><i class="out"></i><em>Deudas</em></div>
             </div>
-            <p class="scene-note">El ingreso tiene que cubrir lo que ya se debe y la cuota nueva.</p>
+            <p class="scene-note">Seis datos del diagrama: ingreso anual, ingreso mensual, deudas mensuales, las dos razones de deuda y el patrimonio neto.</p>
             """,
-            "Barra de ingreso frente a la barra de deudas y cuota.",
+            "Ingreso frente a deudas. Seis variables del diagrama.",
         )
     elif title == "Condiciones del crédito":
-        _scene(
+        return _scene(
             """
             <div class="formula">
-              <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>Cuota</strong>
+              <span>Monto</span><span>Tasa</span><span>Plazo</span><strong>El crédito pedido</strong>
             </div>
             <p class="scene-note">Monto, tasa y plazo describen el crédito. Esas tres están en el diagrama y se piden en el formulario.</p>
             """,
             "El monto, la tasa y el plazo describen el crédito pedido.",
         )
     elif title == "Persona y puntaje":
-        _scene(
+        return _scene(
             """
             <div class="stable">
               <div class="pillar"><i></i><em>Edad</em></div>
@@ -1222,9 +1301,10 @@ def scene_group(title: str) -> None:
             """,
             "Edad, experiencia y puntaje de crédito. No forman una escala de mejor a peor.",
         )
+    raise ValueError(title)
 
 
-def scene_coefficients(ranked: list[tuple[str, float]]) -> None:
+def scene_coefficients(ranked: list[tuple[str, float]]) -> str:
     span = max(abs(coef) for _, coef in ranked) or 1.0
     rows = []
     rules = []
@@ -1246,7 +1326,7 @@ def scene_coefficients(ranked: list[tuple[str, float]]) -> None:
             f"<span class=\"coef-val\">{html.escape(_signed(coef))}</span>"
             "</div>"
         )
-    _scene(
+    return _scene(
         "<style>" + "".join(rules) + "</style>"
         + "".join(rows)
         + "<p class=\"scene-note\"><span class=\"swatch neg\"></span>Hacia la izquierda empuja a no aprobar. "
@@ -1255,93 +1335,139 @@ def scene_coefficients(ranked: list[tuple[str, float]]) -> None:
     )
 
 
-def scene_excluded() -> None:
-    _scene(
-        """
-        <div class="excluded">
-          <article class="dropped">
-            <span class="cross" aria-hidden="true"></span>
-            <strong>Fecha</strong>
-            <span>No describe a la persona.</span>
-          </article>
-          <article class="dropped">
-            <span class="cross" aria-hidden="true"></span>
-            <strong>Puntaje interno</strong>
-            <span>Casi copia la decisión.</span>
-          </article>
-          <article class="kept">
-            <strong>El diagrama</strong>
-            <span>Esas doce variables sí entran.</span>
-          </article>
-        </div>
-        """,
-        "La fecha y el puntaje de riesgo interno quedan fuera. Entran las doce predictoras del diagrama de correlación.",
-    )
-
-
 def page_problem() -> None:
     section_heading(
         "Sección 1",
         "Descripción del problema",
-        "El estudio estima si una solicitud de crédito, parecida a las del archivo, habría quedado aprobada o rechazada.",
+        "El estudio estima si una solicitud parecida a las del archivo habría quedado aprobada. Solo entran las trece variables del diagrama de correlación: doce predictoras y la respuesta.",
+        large=True,
     )
-    problem_flow()
     approved = _percent(CARD["approval_rate"])
-    st.markdown('<p class="section-label">Variable respuesta</p>', unsafe_allow_html=True)
-    scene_response()
-    st.markdown("Se llama LoanApproved. Tiene dos clases: **aprobada** y **no aprobada**.")
-    st.markdown(
-        f"En las {_count(EDA['rows'])} solicitudes del archivo, {approved} quedaron aprobadas. "
-        "El modelo estima la probabilidad de esa clase, no otorga el crédito."
+    chapter(
+        "El recorrido",
+        problem_flow(),
+        [
+            (
+                "01",
+                "Solicitud",
+                "Una persona pide un crédito y trae ingreso anual y mensual, deudas mensuales, las dos razones de deuda, patrimonio, monto, plazo, tasa, edad, experiencia y puntaje.",
+            ),
+            (
+                "02",
+                "Doce predictoras",
+                "Esas doce entran juntas al modelo. La decimotercera del diagrama es la respuesta del archivo, no un dato que se pida.",
+            ),
+            (
+                "03",
+                "Probabilidad",
+                "El modelo resume las doce en una probabilidad de aprobación entre cero y uno.",
+            ),
+            (
+                "04",
+                "Decisión",
+                "Si esa probabilidad cruza el umbral, la clase predicha es aprobada. Si no llega, es no aprobada.",
+            ),
+        ],
+        open_chapter=True,
     )
-    st.markdown('<p class="section-label">Qué responde el modelo</p>', unsafe_allow_html=True)
-    scene_model_answer()
-    st.markdown(
-        "A partir de los datos de una persona y de las condiciones del crédito, asigna una probabilidad de aprobación."
+    chapter(
+        "La respuesta",
+        scene_response(),
+        [
+            ("01", "Nombre", "En el archivo se llama LoanApproved. Es la decimotercera variable del diagrama."),
+            ("02", "Dos clases", "Cada solicitud quedó aprobada o no aprobada. No hay una tercera clase."),
+            (
+                "03",
+                "En el archivo",
+                f"De las {_count(EDA['rows'])} solicitudes, {approved} quedaron aprobadas. El modelo estima esa probabilidad y no otorga el crédito.",
+            ),
+        ],
     )
-    st.markdown(
-        "Si esa probabilidad llega al umbral elegido en Desempeño del modelo, la clase predicha es aprobada. Si no, es no aprobada."
+    chapter(
+        "La probabilidad y el umbral",
+        scene_model_answer(),
+        [
+            ("01", "Clase real", "En el archivo la respuesta ya es aprobada o no aprobada."),
+            ("02", "Probabilidad", "El modelo no copia esa clase: calcula una probabilidad entre cero y uno."),
+            (
+                "03",
+                "Umbral",
+                "El corte se elige en Desempeño del modelo. Si la probabilidad llega al umbral, la clase predicha es aprobada.",
+            ),
+        ],
     )
-    st.markdown('<p class="section-label">Entran juntas</p>', unsafe_allow_html=True)
-    scene_together()
-    st.markdown(
-        "Las variables del diagrama entran juntas. Un ingreso alto no aprueba por sí solo, ni una tasa alta rechaza por sí sola. "
-        "El modelo mira el efecto de cada dato con los demás fijos. La deuda total sobre ingreso se pide tal como está en el archivo."
+    chapter(
+        "Las trece juntas",
+        scene_together(),
+        [
+            (
+                "01",
+                "Juntas",
+                "Las doce predictoras entran juntas. Un ingreso alto no aprueba por sí solo, ni una tasa alta rechaza por sí sola.",
+            ),
+            ("02", "Efecto parcial", "El modelo mira el efecto de cada dato con los demás fijos."),
+            (
+                "03",
+                "Deuda total",
+                "La deuda total sobre ingreso se pide tal como está guardada en el archivo. El modelo no la vuelve a calcular.",
+            ),
+        ],
     )
     for title, text, features in GROUPS:
-        scene_group(title)
-        st.markdown(f'<p class="section-label">{html.escape(title)}</p>', unsafe_allow_html=True)
-        st.markdown(text)
-        for feature in features:
-            kind = MINI_KIND[feature]
-            st.markdown(
-                f'<div class="why"><span class="mini mini-{kind}">{_MINI_MARK[kind]}</span>'
-                f"<p><strong>{html.escape(LABELS[feature])}.</strong> {html.escape(WHY[feature])}</p></div>",
-                unsafe_allow_html=True,
-            )
+        cards = [("Grupo", title, text)]
+        cards.extend(
+            (f"{index:02d}", LABELS[feature], WHY[feature])
+            for index, feature in enumerate(features, start=1)
+        )
+        chapter(title, scene_group(title), cards)
     ranked = sorted(
         zip(CARD["features"], CARD["model"]["coefficients"]),
         key=lambda item: abs(item[1]),
         reverse=True,
     )[:6]
-    st.markdown('<p class="section-label">Las que más mueven la estimación</p>', unsafe_allow_html=True)
-    scene_coefficients(ranked)
-    st.markdown(
-        "El signo es el efecto con el resto de datos fijos, sobre la variable ya estandarizada."
-    )
-    for name, coefficient in ranked:
-        direction = "empuja hacia aprobar cuando el valor estandarizado sube" if coefficient > 0 else "empuja hacia no aprobar cuando el valor estandarizado sube"
-        st.markdown(f"**{LABELS[name]}.** Coeficiente {coefficient:+.2f}: {direction}.")
-    st.markdown('<p class="section-label">Qué quedó fuera</p>', unsafe_allow_html=True)
-    scene_excluded()
-    st.markdown(f"**Fecha de la solicitud.** {CARD['excluded_features']['ApplicationDate']}")
-    st.markdown(f"**Puntaje de riesgo interno.** {CARD['excluded_features']['RiskScore']}")
-    st.markdown(
-        "Tampoco entran el empleo, los estudios, el estado civil, la vivienda, el destino, "
-        "el historial detallado, los activos y pasivos por separado ni la cuota calculada. "
-        "No están entre las trece del diagrama de correlación."
-    )
+    coefficient_cards = [
+        (
+            "Signo",
+            "Cómo leerlo",
+            "El signo es el efecto con el resto de datos fijos, sobre la variable ya estandarizada.",
+        )
+    ]
+    for index, (name, coefficient) in enumerate(ranked, start=1):
+        direction = (
+            "empuja hacia aprobar cuando el valor estandarizado sube"
+            if coefficient > 0
+            else "empuja hacia no aprobar cuando el valor estandarizado sube"
+        )
+        coefficient_cards.append(
+            (f"{index:02d}", LABELS[name], f"Coeficiente {_signed(coefficient)}: {direction}.")
+        )
+    chapter("Lo que más mueve la estimación", scene_coefficients(ranked), coefficient_cards)
     next_section(SECTIONS[1], "Seguir a estadísticos y análisis")
+
+
+def render_distribution(feature: str) -> None:
+    st.markdown(
+        f'<p class="dist-title">{html.escape(feature_label(feature))}</p>',
+        unsafe_allow_html=True,
+    )
+    if feature == "LoanApproved":
+        st.markdown(
+            html_bars(
+                [
+                    ("No aprobada", EDA["denied"], _count(EDA["denied"])),
+                    ("Aprobada", EDA["approved"], _count(EDA["approved"])),
+                ]
+            ),
+            unsafe_allow_html=True,
+        )
+        return
+    histogram = EDA["histograms"][feature]
+    edges = histogram["edges"]
+    bars = []
+    for count, left_edge, right_edge in zip(histogram["counts"], edges, edges[1:]):
+        label = f"{_tick(feature, left_edge)} – {_tick(feature, right_edge)}"
+        bars.append((label, count, _count(count)))
+    st.markdown(html_bars(bars), unsafe_allow_html=True)
 
 
 def page_eda() -> None:
@@ -1354,25 +1480,23 @@ def page_eda() -> None:
     left.metric("Solicitudes", _count(EDA["rows"]))
     right.metric("Aprobadas", _count(EDA["approved"]))
     third.metric("Tasa de aprobación", _percent(EDA["approval_rate"]))
-    st.markdown('<p class="section-label">Distribución de la respuesta</p>', unsafe_allow_html=True)
+    st.markdown('<h3 class="dist-title">Distribuciones</h3>', unsafe_allow_html=True)
     st.markdown(
-        "El notebook abre el análisis con el conteo de LoanApproved. La clase no aprobada es la mayoritaria: "
-        "cerca de tres de cada cuatro solicitudes."
+        "Una gráfica por cada variable del diagrama, en el mismo orden de la correlación. "
+        "Las doce primeras son histogramas. La última es el conteo de la respuesta: "
+        "la clase no aprobada es la mayoritaria, cerca de tres de cada cuatro solicitudes."
     )
-    st.markdown(
-        html_bars(
-            [
-                ("No aprobada", EDA["denied"], _count(EDA["denied"])),
-                ("Aprobada", EDA["approved"], _count(EDA["approved"])),
-            ]
-        ),
-        unsafe_allow_html=True,
-    )
+    features = list(EDA["correlation"]["features"])
+    for start in range(0, len(features), 2):
+        columns = st.columns(2)
+        for column, feature in zip(columns, features[start : start + 2]):
+            with column:
+                render_distribution(feature)
 
     st.markdown('<p class="section-label">Estadísticos descriptivos</p>', unsafe_allow_html=True)
     st.markdown(
         "Media, desviación, mínimo, mediana y máximo de las doce predictoras del diagrama. "
-        "La decimotercera es la respuesta, ya resumida arriba. En ese diagrama no hay categóricas."
+        "La decimotercera es la respuesta y su conteo está en las distribuciones. En ese diagrama no hay categóricas."
     )
     rows = []
     model_features = set(CARD["features"])
@@ -1392,24 +1516,6 @@ def page_eda() -> None:
         )
     st.dataframe(rows, hide_index=True, use_container_width=True)
 
-    st.markdown('<p class="section-label">Histogramas</p>', unsafe_allow_html=True)
-    st.markdown("Un histograma por cada predictora numérica del diagrama.")
-    histogram_features = [feature for feature in EDA["histograms"] if feature in model_features]
-    selected = st.selectbox(
-        "Variable numérica",
-        histogram_features,
-        index=histogram_features.index("MonthlyIncome"),
-        format_func=lambda feature: LABELS[feature],
-        key="eda_histogram",
-    )
-    histogram = EDA["histograms"][selected]
-    edges = histogram["edges"]
-    bars = []
-    for count, left_edge, right_edge in zip(histogram["counts"], edges, edges[1:]):
-        label = f"{_tick(selected, left_edge)} – {_tick(selected, right_edge)}"
-        bars.append((label, count, _count(count)))
-    st.markdown(html_bars(bars), unsafe_allow_html=True)
-
     st.markdown('<p class="section-label">Correlación</p>', unsafe_allow_html=True)
     st.markdown(
         "Estas son las trece variables del diagrama: doce predictoras y la respuesta. "
@@ -1422,13 +1528,6 @@ def page_eda() -> None:
     )
     st.markdown(f"Con la aprobación, las relaciones más marcadas de este grupo son {reading}.")
     st.markdown(html_heatmap(EDA["correlation"]), unsafe_allow_html=True)
-    st.markdown('<p class="section-label">Curva ROC</p>', unsafe_allow_html=True)
-    st.markdown(
-        "Curva del modelo entrenado solo con esas predictoras, sobre las 6.000 solicitudes de prueba. "
-        "La línea punteada es el azar. Mientras más se acerca la curva a la esquina superior izquierda, mejor ordena las solicitudes. "
-        "No cambia al mover el umbral: el umbral elige un punto sobre esta misma curva."
-    )
-    st.markdown(html_roc(CARD["roc"], CARD["metrics"]["roc_auc"]), unsafe_allow_html=True)
 
     st.markdown('<p class="section-label">Muestra del archivo</p>', unsafe_allow_html=True)
     st.markdown(
@@ -1468,6 +1567,11 @@ def page_model() -> None:
         "El ROC-AUC no depende del umbral: mide si las probabilidades quedan bien ordenadas. "
         f"En el umbral 0,5 de la ficha, la exactitud es {_percent(BASE_REPORT['accuracy'])} "
         f"y el F1 ponderado es {BASE_REPORT['f1_weighted']:.3f}."
+    )
+    st.markdown('<h3 class="dist-title">Curva ROC</h3>', unsafe_allow_html=True)
+    st.markdown(
+        "Esta es la curva del modelo en las 6.000 solicitudes de prueba. "
+        "La línea punteada es el azar. El umbral elige un punto sobre esta misma curva."
     )
     st.markdown(html_roc(CARD["roc"], roc_auc), unsafe_allow_html=True)
     if "threshold_slider" not in st.session_state:
